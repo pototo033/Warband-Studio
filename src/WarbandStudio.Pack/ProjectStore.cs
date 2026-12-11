@@ -22,6 +22,9 @@ public sealed class ProjectInfo
     /// "导入 Pack 到工程"会自动登记；工程里其它没登记的包不会自动开（用「工程内的包…」勾选）。</summary>
     public List<string> Packs { get; set; } = [];
 
+    /// <summary>上次实际打开的可编辑包；null 表示旧工程，空列表表示用户已全部关闭。</summary>
+    public List<string>? OpenPacks { get; set; }
+
     /// <summary>本工程加载的兵种参考 mod：工程内用相对路径，外部用绝对路径；只记录路径、不复制包。</summary>
     public List<string> ReferencePacks { get; set; } = [];
 
@@ -171,6 +174,24 @@ public static class ProjectStore
         if (info.Packs.Any(p => p.Equals(rel, StringComparison.OrdinalIgnoreCase))) return false;
         info.Packs.Add(rel);
         return true;
+    }
+
+    public static List<string> SessionPacks(string dir, ProjectInfo info)
+    {
+        bool Owned(string path)
+        {
+            var full = FullPath(dir, path);
+            var root = Path.GetFullPath(dir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(Path.GetDirectoryName(full), Path.GetFullPath(PackDirOf(dir, info)), StringComparison.OrdinalIgnoreCase);
+        }
+        var known = info.Packs.Where(Owned).ToArray();
+        if (info.OpenPacks is { } open)
+            return open.Where(path => known.Any(candidate => FullPath(dir, candidate).Equals(FullPath(dir, path), StringComparison.OrdinalIgnoreCase)))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // 旧的识别清单没有记录关闭状态，保守迁移为上次活动包，不把全部历史包重新拉起。
+        var last = known.FirstOrDefault(path => FullPath(dir, path).Equals(FullPath(dir, info.LastPack), StringComparison.OrdinalIgnoreCase));
+        return last is not null ? [last] : known.Take(1).ToList();
     }
 
     /// <summary>参考包在工程内才用相对路径，避免工程搬家时改变外部创意工坊或 data 路径。</summary>

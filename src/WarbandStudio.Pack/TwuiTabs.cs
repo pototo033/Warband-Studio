@@ -95,10 +95,10 @@ public static class TwuiTabs
             if (panelByState.ContainsKey(tag)) continue;
             var close = twuiXml.IndexOf("</" + tag + ">", m.Index, StringComparison.OrdinalIgnoreCase);
             var block = twuiXml[m.Index..(close > m.Index ? close : Math.Min(twuiXml.Length, m.Index + 4000))];
-            var img = Regex.Match(block, @"componentimage=""([^""]+)""");
-            if (!img.Success || !guidToPath.TryGetValue(img.Groups[1].Value, out var path)) continue;
-            if (path.IndexOf("background_images_", StringComparison.OrdinalIgnoreCase) < 0) continue;   // 别的状态（default/hover…）
-            panelByState[tag] = FileName(path);
+            foreach (Match img in Regex.Matches(block, @"componentimage=""([^""]+)"""))
+                if (guidToPath.TryGetValue(img.Groups[1].Value, out var path)
+                    && path.Contains("background_images_", StringComparison.OrdinalIgnoreCase))
+                { panelByState[tag] = FileName(path); break; }
         }
 
         // ③ hierarchy 段：holder_tab_<key> 节点里挂着哪个按钮组件（组件名可能和 key 不一样）

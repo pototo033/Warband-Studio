@@ -4,179 +4,237 @@
 <meta charset="utf-8">
 <title>战帮画布</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #151719; color: #E4E7E9;
-               font: 11px "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; overflow: hidden; }
+  :root {
+    --bg-canvas: #0F1216;
+    --bg-surface1: #151920;
+    --bg-surface2: #1C222B;
+    --bg-surface3: #242B36;
+    --bg-hover: #2C3544;
+    --border-subtle: #1E2530;
+    --border: #28313E;
+    --border-strong: #3A475A;
+    --text-primary: #EAF0F6;
+    --text-secondary: #9BA7B8;
+    --text-muted: #6B7789;
+    --accent: #58A6FF;
+    --accent-hover: #79B8FF;
+    --accent-soft: #1A314A;
+    --accent-border: #325F8F;
+    --gold: #E0B05C;
+    --gold-soft: #2A2316;
+    --gold-border: #6E5629;
+    --success: #56C288;
+    --danger: #F06E6E;
+    --danger-soft: #331B20;
+    --danger-border: #7A3640;
+  }
+  * { scrollbar-width: thin; scrollbar-color: #364253 transparent; }
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #364253; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #50627B; }
+
+  html, body { margin: 0; height: 100%; background: var(--bg-canvas); color: var(--text-primary);
+               font: 11.5px "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; overflow: hidden; }
   #world { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
-  /* 页签背景图（游戏里那块面板背景，取自包里的 background_images_<页签>.png） */
-  /* 页签背景图：**按原始像素 1:1 画**（游戏是 1:1 映射：实测 (0,0)→(316,43)、(850,600)→(1167,643)），
-     锚在网格原点 (316,43)；WUU 改过面板尺寸，拉伸会把它压扁，所以不缩放。 */
-  /* 面板 = 整个画布视口（用户口径：不要参考旧工坊的 322×780）。背景**填满面板**（fill，不保持比例）。 */
-  #bg { position: absolute; left: 0; top: 0; width: 1296px; height: 780px; object-fit: fill; opacity: .75; }
-  /* 左侧 UI 区：**不再自己铺底色**（底色在页签背景图里），只把游戏 UI 的元素叠上去 */
+  /* 页签背景图：按原始像素 1:1 映射面板（1296×780） */
+  #bg { position: absolute; left: 0; top: 0; width: 1296px; height: 780px; object-fit: fill; opacity: .78; }
+  /* 左侧 UI 区示意 */
   #uizone { position: absolute; left: 0; top: 0; width: 316px; height: 780px;
-            border-right: 1px dashed #343A4055; overflow: hidden; }
-  #uizone .uzCard { margin: 60px auto 0; width: 140px; height: 210px; border: 1px solid #343A40;
-                    border-radius: 4px; background: #212529 center/cover no-repeat; }
-  #uizone .uzName { margin: 10px auto 0; width: 240px; height: 26px; background: #212529 center/contain no-repeat;
+            border-right: 1px dashed rgba(88,166,255,.22); overflow: hidden; }
+  #uizone .uzCard { margin: 60px auto 0; width: 140px; height: 210px; border: 1px solid var(--border-strong);
+                    border-radius: 6px; background: var(--bg-surface2) center/cover no-repeat;
+                    box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+  #uizone .uzName { margin: 10px auto 0; width: 240px; height: 26px; background: rgba(28,34,43,.88) center/contain no-repeat;
+                    border: 1px solid var(--border); border-radius: 4px;
                     display: flex; align-items: center; justify-content: center;
-                    color: #B0B6BC; font-size: 12px; }
-  #uizone .uzHint { margin-top: 8px; text-align: center; color: #858D95; }
+                    color: var(--text-primary); font-size: 12px; font-weight: 600; }
+  #uizone .uzHint { margin-top: 8px; text-align: center; color: var(--text-muted); }
   #uizone .uzCost { margin: 14px auto 0; width: 240px; display: flex; align-items: center;
-                    justify-content: center; gap: 6px; color: #E2B45F; }
+                    justify-content: center; gap: 6px; color: var(--gold); font-weight: 600; }
   #uizone .uzCost img { height: 16px; }
   #uizone .uzTag { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center;
-                   color: #9C9CAA; font-size: 10px; text-shadow: 0 1px 2px #000; }
-  #grid { position: absolute; left: -1500px; top: -1500px; width: 6000px; height: 4500px; opacity: .35;
-          background-image: linear-gradient(#343A40 1px, transparent 1px),
-                            linear-gradient(90deg, #343A40 1px, transparent 1px);
+                   color: var(--text-secondary); font-size: 10px; text-shadow: 0 1px 3px #000; }
+  #grid { position: absolute; left: -1500px; top: -1500px; width: 6000px; height: 4500px; opacity: .34;
+          background-image: linear-gradient(var(--border) 1px, transparent 1px),
+                            linear-gradient(90deg, var(--border) 1px, transparent 1px);
           background-size: 50px 50px; background-position: 316px 43px; }
   #panel { position: absolute; left: 0; top: 0; width: 1296px; height: 780px;
-           border: 1px dashed #464E56; pointer-events: none; }
+           border: 1px dashed var(--border-strong); pointer-events: none; }
   #tree { position: absolute; left: 316px; top: 43px; width: 0; height: 0; }
   #links { position: absolute; left: -900px; top: -500px; pointer-events: none; }
-  #links path { fill: none; stroke: #5A6470; stroke-width: 2; stroke-linejoin: round; }
-  #links path.hl { stroke: #64A9E2; stroke-width: 3; }
+  #links path { fill: none; stroke: #637388; stroke-width: 2; stroke-linejoin: round; }
+  #links path.hl { stroke: var(--accent); stroke-width: 3; }
   #links path.dim { opacity: .12; }
-  #links path.sel { stroke: #E2B45F; stroke-width: 3; }
+  #links path.sel { stroke: var(--gold); stroke-width: 3; }
   #links.pick { pointer-events: auto; }
   #links.pick path { pointer-events: stroke; cursor: pointer; }
-  /* 加粗的**透明命中线**：线本身只有 2px，要求精准点中太苛刻 —— 鼠标离 7px 内都算点这条线 */
   #links path.hit { stroke: transparent; stroke-width: 14; stroke-linejoin: round; }
-  /* 「无连线」：有升级路线、但界面没画线的对 → 画一条**临时黄色虚线**（只在页面里，不写 ui_links） */
-  #links path.nolink { stroke: #E2B45F; stroke-width: 1.6; stroke-dasharray: 7 5; opacity: .85;
+  #links path.nolink { stroke: var(--gold); stroke-width: 1.7; stroke-dasharray: 7 5; opacity: .88;
                        pointer-events: stroke; cursor: pointer; }
-  #links path:not(.hit) { pointer-events: none; }          /* 可见线不吃事件（都交给命中线） */
+  #links path:not(.hit) { pointer-events: none; }
   #links.pick path.hit { pointer-events: stroke; cursor: pointer; }
-  #links.pick path.hit:hover + path { stroke: #64A9E2; stroke-width: 3; }   /* 悬停高亮 */
-  .card { position: absolute; width: 40px; height: 87px; background: #212529;
-          border: 1px solid #464E56; border-radius: 3px; overflow: hidden;
-          cursor: grab; box-sizing: border-box; }
-  .card:hover { border-color: #64A9E2; z-index: 5; }
-  .card.sel { border-color: #E2B45F; box-shadow: 0 0 0 1px #E2B45F; z-index: 6; }
-  .card.msel { border-color: #72BC91; box-shadow: 0 0 0 2px #72BC91; z-index: 7; }
-  /* 选中一个组时的对比：本组最亮、可升级到的组次亮、其余压暗 */
+  #links.pick path.hit:hover + path { stroke: #64A9E2; stroke-width: 3; }
+
+  .card { position: absolute; width: 40px; height: 87px; background: var(--bg-surface2);
+          border: 1px solid var(--border-strong); border-radius: 4px; overflow: hidden;
+          cursor: grab; box-sizing: border-box; transition: border-color .12s ease, box-shadow .12s ease; }
+  .card:hover { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(88,166,255,.5); z-index: 5; }
+  .card.sel { border-color: var(--gold); box-shadow: 0 0 0 1.5px var(--gold), 0 4px 12px rgba(0,0,0,.55); z-index: 6; }
+  .card.msel { border-color: var(--success); box-shadow: 0 0 0 2px var(--success); z-index: 7; }
   .card.dimmed { opacity: .28; }
-  .card.upnext { border-color: #E2B45F; box-shadow: 0 0 0 1px #E2B45F; opacity: .78; }
-  .card.conn { border-color: #72BC91; box-shadow: 0 0 0 1px #72BC91; z-index: 6; }
-  .card.empty { border-style: dashed; border-color: #858D95; background: #1B1E21cc; }
-  /* 专属兵角标（只有部分派系能拿到的兵） */
+  .card.upnext { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); opacity: .82; }
+  .card.conn { border-color: var(--success); box-shadow: 0 0 0 1px var(--success); z-index: 6; }
+  .card.empty { border-style: dashed; border-color: var(--text-muted); background: rgba(21,25,32,.85); }
   .card .ex { position: absolute; right: 1px; top: 0; width: 0; height: 0;
-              border-top: 9px solid #E2B45F; border-left: 9px solid transparent; }
-  .card .exTxt { position: absolute; right: 1px; top: 9px; font-size: 8px; color: #E2B45F;
-                 background: #000000a0; padding: 0 2px; border-radius: 2px; display: none; }
+              border-top: 9px solid var(--gold); border-left: 9px solid transparent; }
+  .card .exTxt { position: absolute; right: 1px; top: 9px; font-size: 8px; color: var(--gold);
+                 background: rgba(10,13,18,.84); padding: 0 2px; border-radius: 2px; display: none; }
   .card:hover .exTxt { display: block; }
-  /* 连线转点手柄：小方块，选中连线时出现在中间那段上 */
-  #linkKnob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 3px;
-              background: #E2B45F; border: 1px solid #1B1E21; cursor: grab; z-index: 5; }
+  #linkKnob { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 4px;
+              background: var(--gold); border: 1.5px solid var(--bg-canvas); box-shadow: 0 1px 6px rgba(0,0,0,.6);
+              cursor: grab; z-index: 5; }
   #linkKnob.hidden { display: none; }
-  #linkKnob.drag { cursor: grabbing; background: #64A9E2; }
-  /* "不在军事组"角标：蓝灰三角 + 提示常显（它就是给人看"这个组没有军事组"的，不能只靠 hover） */
-  .card .ex.nm { border-top-color: #8FC3E8; }
-  .card .exTxt.nmTxt { color: #8FC3E8; display: block; }
-  .card.empty .nm { background: #00000080; color: #858D95; text-align: center; }
+  #linkKnob.drag { cursor: grabbing; background: var(--accent); }
+  .card .ex.nm { border-top-color: var(--accent-hover); }
+  .card .exTxt.nmTxt { color: var(--accent-hover); display: block; }
+  .card.empty .nm { background: rgba(10,13,18,.75); color: var(--text-muted); text-align: center; }
   .card img { width: 38px; height: 85px; display: block; object-fit: cover; }
-  .card .nm { position: absolute; left: 0; right: 0; bottom: 0; background: #000000b0;
-              font-size: 8px; line-height: 9px; padding: 1px 2px; white-space: nowrap; overflow: hidden; }
-  #hdr { position: fixed; left: 8px; right: 146px; top: 6px; color: #B0B6BC; z-index: 10; display:flex; gap:8px; align-items:center; }
-  #hdrText { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #bExportDiagnostic { flex-shrink:0; background:#212529; color:#B0B6BC; border:1px solid #464E56; border-radius:4px; padding:1px 7px; font:inherit; line-height:16px; cursor:pointer; }
-  #bExportDiagnostic:hover { color:#64A9E2; border-color:#64A9E2; }
-  #bar { position: fixed; left: 8px; top: 26px; z-index: 20; display: flex; gap: 6px; align-items: center; }
-  #bar button { background: #212529; color: #B0B6BC; border: 1px solid #464E56; border-radius: 4px;
-                padding: 3px 8px; font-size: 11px; cursor: pointer; }
-  #bar button:hover { background: #30363C; color: #E4E7E9; }
-  #bar button.on { background: #263A4B; color: #64A9E2; border-color: #64A9E2; font-weight: 600; }
-  #bar .hint { color: #858D95; }
-  #rail { position: fixed; right: 10px; top: 34px; width: 116px; max-height: 70%;
-          overflow: auto; background: #212529f2; border: 1px solid #464E56; border-radius: 7px;
-          padding: 6px; z-index: 20; }
-  #rail .rtitle { color: #9C9CAA; font-size: 11px; font-weight: 600; margin-bottom: 4px; }
-  #rail .rp { padding: 3px 6px; border-radius: 4px; cursor: pointer; color: #B0B6BC;
-              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #rail .rp:hover { background: #30363C; color: #E4E7E9; }
-  #rail .rp.on { background: #263A4B; color: #64A9E2; font-weight: 600; }
-  #rail .rp.foreign { color: #E2B45F; }
+  .card .nm { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(10,13,18,.78);
+              font-size: 8px; line-height: 9px; padding: 1.5px 2px; white-space: nowrap; overflow: hidden; }
+
+  /* 顶部悬浮信息胶囊 */
+  #hdr { position: fixed; left: 10px; right: 152px; top: 8px; color: var(--text-secondary); z-index: 10;
+         display: flex; gap: 8px; align-items: center;
+         background: rgba(21,25,32,.88); backdrop-filter: blur(8px);
+         border: 1px solid var(--border); border-radius: 7px; padding: 4px 10px;
+         box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+  #hdrText { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+             color: var(--text-primary); font-size: 11.5px; }
+  #bExportDiagnostic { flex-shrink: 0; background: var(--bg-surface3); color: var(--text-secondary);
+                       border: 1px solid var(--border-strong); border-radius: 5px; padding: 2px 9px;
+                       font: inherit; font-size: 11px; line-height: 16px; cursor: pointer; }
+  #bExportDiagnostic:hover { color: var(--accent); border-color: var(--accent); background: var(--bg-hover); }
+
+  /* 左侧浮动工具条 */
+  #bar { position: fixed; left: 10px; top: 44px; z-index: 20; display: flex; gap: 6px; align-items: flex-start; }
+  #bar > span:first-child { background: rgba(21,25,32,.9); backdrop-filter: blur(8px);
+                            border: 1px solid var(--border); border-radius: 8px; padding: 5px;
+                            box-shadow: 0 6px 18px rgba(0,0,0,.4); }
+  #bar button { background: var(--bg-surface3); color: var(--text-secondary); border: 1px solid var(--border-strong);
+                border-radius: 5px; padding: 4px 10px; font-size: 11px; cursor: pointer; transition: all .12s ease; }
+  #bar button:hover { background: var(--bg-hover); color: var(--text-primary); border-color: var(--accent-border); }
+  #bar button.on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #bar .hint { color: var(--text-muted); background: rgba(15,18,22,.78); border: 1px solid var(--border-subtle);
+               border-radius: 6px; padding: 4px 9px; margin-top: 2px; font-size: 11px; }
+
+  /* 右侧悬空页签列 */
+  #rail { position: fixed; right: 10px; top: 8px; width: 128px; max-height: 76%;
+          overflow: auto; background: rgba(21,25,32,.92); backdrop-filter: blur(10px);
+          border: 1px solid var(--border-strong); border-radius: 9px;
+          padding: 8px; z-index: 20; box-shadow: 0 8px 24px rgba(0,0,0,.48); }
+  #rail .rtitle { color: var(--gold); font-size: 11px; font-weight: 600; margin-bottom: 6px;
+                  padding-bottom: 4px; border-bottom: 1px solid var(--border); letter-spacing: .3px; }
+  #rail .rp { padding: 4px 7px; border-radius: 5px; cursor: pointer; color: var(--text-secondary);
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 2px;
+              transition: background .12s ease, color .12s ease; }
+  #rail .rp:hover { background: var(--bg-hover); color: var(--text-primary); }
+  #rail .rp.on { background: var(--accent-soft); color: var(--accent); font-weight: 600;
+                 box-shadow: inset 2px 0 0 var(--accent); }
+  #rail .rp.foreign { color: var(--gold); }
   #rail .rp.foreign::after { content: " ●"; font-size: 9px; }
-  #rail button { width: 100%; margin-top: 6px; background: #212529; color: #64A9E2;
-                 border: 1px solid #464E56; border-radius: 4px; padding: 3px 6px;
-                 font-size: 11px; cursor: pointer; }
-  #rail button:hover { background: #263A4B; }
-  #band { position: absolute; border: 1px solid #64A9E2; background: #64A9E21f;
-          pointer-events: none; display: none; z-index: 8; }
-  #xy { position: fixed; left: 8px; bottom: 8px; color: #858D95; z-index: 10; font-family: Consolas, monospace; }
-  /* 浮动操作面板（卡片 / 升级） */
+  #rail button { width: 100%; margin-top: 6px; background: var(--bg-surface2); color: var(--accent);
+                 border: 1px solid var(--border-strong); border-radius: 5px; padding: 4px 6px;
+                 font-size: 11px; font-weight: 600; cursor: pointer; }
+  #rail button:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+  #band { position: absolute; border: 1px solid var(--accent); background: rgba(88,166,255,.14);
+          border-radius: 2px; pointer-events: none; display: none; z-index: 8; }
+  #xy { position: fixed; left: 10px; bottom: 10px; color: var(--text-secondary); z-index: 10;
+        font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px;
+        background: rgba(21,25,32,.86); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px; }
+
+  /* 浮动操作面板（卡片 / 升级 / 页签菜单 / 权限管理） */
   .pop.left { left: 12px; transform: none; }
   .pop.right { left: auto; right: 12px; transform: none; }
-  .pop { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
-         background: #1B1E21f7; border: 1px solid #464E56; border-radius: 7px; padding: 8px 10px;
-         z-index: 30; box-shadow: 0 6px 20px #0008; max-width: 92%; }
+  .pop { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%);
+         background: rgba(21,25,32,.96); backdrop-filter: blur(12px);
+         border: 1px solid var(--border-strong); border-radius: 10px; padding: 11px 14px;
+         z-index: 30; box-shadow: 0 12px 32px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.03) inset;
+         max-width: 92%; }
   .pop.hidden { display: none; }
-  /* 手动调整画线：每侧 = 名字 + ↑ + 左右 + 牌 + ↓（1上 2右 3下 4左，直接对应 ui_links 的 position） */
-  .lineSide { display: grid; grid-template-columns: 30px 122px 30px; grid-template-rows: 16px 22px 172px 22px;
-              gap: 3px; justify-items: center; align-items: center; }
-  .lineSide .lsName { grid-area: 1 / 1 / 2 / 4; font-size: 11px; color: #E2B45F; }
+
+  .lineSide { display: grid; grid-template-columns: 30px 122px 30px; grid-template-rows: 16px 24px 172px 24px;
+              gap: 4px; justify-items: center; align-items: center; }
+  .lineSide .lsName { grid-area: 1 / 1 / 2 / 4; font-size: 11.5px; font-weight: 600; color: var(--gold); }
   .lineSide .lsUp { grid-area: 2 / 2; }
   .lineSide .lsLeft { grid-area: 3 / 1; }
-  .lineSide .lsCard { grid-area: 3 / 2; width: 122px; height: 172px; border: 1px solid #464E56; border-radius: 4px;
-                      background: #151719; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  .lineSide .lsCard { grid-area: 3 / 2; width: 122px; height: 172px; border: 1px solid var(--border-strong); border-radius: 6px;
+                      background: var(--bg-canvas); display: flex; flex-direction: column; align-items: center; justify-content: center;
                       overflow: hidden; gap: 2px; }
   .lineSide .lsCard img { max-width: 100%; max-height: 150px; }
   .lineSide .lsRight { grid-area: 3 / 3; }
   .lineSide .lsDown { grid-area: 4 / 2; }
-  .lineSide button { min-width: 0; padding: 2px 6px; }
-  .lineSide button.on { border-color: #E2B45F; color: #E2B45F; box-shadow: 0 0 0 1px #E2B45F; }
-  .pop .t { color: #E4E7E9; font-weight: 600; margin-bottom: 6px; }
-  .pop .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
-  .pop label { color: #B0B6BC; }
-  .pop input, .pop select { background: #151719; color: #E4E7E9; border: 1px solid #464E56;
-                            border-radius: 4px; padding: 2px 4px; font-size: 11px; }
-  .pop input[type=number] { width: 64px; }
-  .pop button { background: #212529; color: #E4E7E9; border: 1px solid #464E56; border-radius: 4px;
-                padding: 3px 10px; cursor: pointer; }
-  .pop button.primary { background: #263A4B; color: #64A9E2; border-color: #64A9E2; font-weight: 600; }
-  .pop button.danger { color: #E17979; border-color: #E17979; }
-  .pop button:hover { filter: brightness(1.2); }
-  /* 素材选择器（换图/新建页签）：缩略图 + 文件名，从下往上弹 */
+  .lineSide button { min-width: 0; padding: 2px 7px; }
+  .lineSide button.on { border-color: var(--gold); color: var(--gold); background: var(--gold-soft); box-shadow: 0 0 0 1px var(--gold); }
+
+  .pop .t { color: var(--text-primary); font-size: 12.5px; font-weight: 600; margin-bottom: 8px;
+            padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  .pop .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .pop label { color: var(--text-secondary); font-size: 11.5px; }
+  .pop input, .pop select { background: var(--bg-canvas); color: var(--text-primary); border: 1px solid var(--border-strong);
+                            border-radius: 5px; padding: 4px 7px; font-size: 11.5px; }
+  .pop input:focus, .pop select:focus { border-color: var(--accent); outline: none; }
+  .pop input[type=number] { width: 68px; font-family: "Cascadia Mono", Consolas, monospace; }
+  .pop button { background: var(--bg-surface3); color: var(--text-primary); border: 1px solid var(--border-strong);
+                border-radius: 6px; padding: 4px 11px; font-size: 11.5px; cursor: pointer; transition: all .12s ease; }
+  .pop button:hover { background: var(--bg-hover); border-color: var(--accent-border); }
+  .pop button.primary { background: var(--accent); color: #09111A; border-color: var(--accent); font-weight: 600; }
+  .pop button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .pop button.danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+  .pop button.danger:hover { background: #462229; border-color: var(--danger); }
+  .pop button:disabled { opacity: .45; cursor: default; }
+
+  /* 素材选择器（换图/新建页签） */
   .artPick { position: relative; display: inline-block; }
-  .artPick > button { min-width: 200px; text-align: left; }
-  /* 面板放大：格子足够宽、文件名**换行显示两行**（不然 key 被省略号吃掉，看不出是哪个文件） */
-  .artPanel { position: absolute; bottom: 100%; left: 0; margin-bottom: 4px; max-height: 360px; overflow: auto;
-              min-width: 452px; background: #1B1E21f7; border: 1px solid #464E56; border-radius: 6px; padding: 8px;
-              box-shadow: 0 -6px 20px #0008; z-index: 60; display: none; }
+  .artPick > button { min-width: 206px; text-align: left; }
+  .artPanel { position: absolute; bottom: 100%; left: 0; margin-bottom: 6px; max-height: 360px; overflow: auto;
+              min-width: 458px; background: rgba(21,25,32,.98); border: 1px solid var(--border-strong); border-radius: 8px; padding: 9px;
+              box-shadow: 0 -10px 28px rgba(0,0,0,.62); z-index: 60; display: none; }
   .artPanel.open { display: block; }
   .artGrid { display: grid; gap: 8px; }
   .artGrid.bg { grid-template-columns: repeat(3, 140px); }
   .artGrid.btn { grid-template-columns: repeat(4, 101px); }
-  .artCell { cursor: pointer; text-align: center; border: 1px solid #343A40; border-radius: 4px; padding: 3px;
-             background: #151719; }
-  .artCell:hover { border-color: #64A9E2; }
-  .artCell.on { border-color: #E2B45F; box-shadow: 0 0 0 1px #E2B45F; }
-  /* 后台标记：这张图正被某个页签用着（选它给别的页签换图只会复制一张，不动原图） */
-  .artCell.use { border-color: #6F8FA8; background: #131B22; }
-  .artCell.use span { color: #8FC3E8; }
-  .artCell.use::after { content: '🔒 在用'; display: block; font-size: 9px; line-height: 10px; color: #8FC3E8; }
-  .artCell img { width: 100%; object-fit: cover; display: block; border-radius: 2px; }
+  .artCell { cursor: pointer; text-align: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px;
+             background: var(--bg-canvas); transition: border-color .12s ease; }
+  .artCell:hover { border-color: var(--accent); }
+  .artCell.on { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
+  .artCell.use { border-color: var(--accent-border); background: #131C26; }
+  .artCell.use span { color: var(--accent-hover); }
+  .artCell.use::after { content: '🔒 在用'; display: block; font-size: 9px; line-height: 10px; color: var(--accent-hover); margin-top: 2px; }
+  .artCell img { width: 100%; object-fit: cover; display: block; border-radius: 3px; }
   .artGrid.bg .artCell img { height: 74px; }
   .artGrid.btn .artCell img { height: 54px; }
-  .artCell span { display: block; margin-top: 2px; font-size: 10px; line-height: 11px; color: #B0B6BC;
+  .artCell span { display: block; margin-top: 3px; font-size: 10px; line-height: 11px; color: var(--text-secondary);
                   word-break: break-all; max-height: 23px; overflow: hidden; }
-  /* 成本 Key 选择器：原生 <select> 的选项塞不了图片（资源图标）→ 按钮 + 自定义列表 */
+
+  /* 成本 Key 自定义选择器 */
   .costPick { position: relative; display: inline-block; vertical-align: middle; }
-  #rpCostText { width: 300px; background: #151719; color: #E6E8EA; border: 1px solid #464E56; border-radius: 5px;
-                padding: 4px 6px; font-size: 12px; }
-  #rpCostText:focus { border-color: #64A9E2; outline: none; }
-  #rpCostBtn { background: #151719; color: #B0B6BC; border: 1px solid #464E56; border-radius: 5px;
-               padding: 4px 7px; margin-left: 3px; cursor: pointer; font-size: 11px; }
-  #rpCostBtn:hover { border-color: #64A9E2; color: #E6E8EA; }
-  .costList { position: absolute; bottom: calc(100% + 4px); left: 0; z-index: 40; min-width: 320px; max-width: 560px;
-              max-height: 240px; overflow: auto; background: #1B1E21f7; border: 1px solid #464E56; border-radius: 6px;
-              box-shadow: 0 6px 20px #0008; padding: 3px; }
-  .costList .it { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 4px; cursor: pointer;
-                  font-size: 12px; color: #E6E8EA; white-space: nowrap; }
-  .costList .it:hover { background: #263A4B; }
-  .costList .it.on { background: #2E4256; }
+  #rpCostText { width: 300px; background: var(--bg-canvas); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: 6px;
+                padding: 4px 8px; font-size: 12px; }
+  #rpCostText:focus { border-color: var(--accent); outline: none; }
+  #rpCostBtn { background: var(--bg-surface3); color: var(--text-secondary); border: 1px solid var(--border-strong); border-radius: 6px;
+               padding: 4px 8px; margin-left: 4px; cursor: pointer; font-size: 11px; }
+  #rpCostBtn:hover { border-color: var(--accent); color: var(--text-primary); }
+  .costList { position: absolute; bottom: calc(100% + 5px); left: 0; z-index: 40; min-width: 326px; max-width: 560px;
+              max-height: 240px; overflow: auto; background: rgba(21,25,32,.98); border: 1px solid var(--border-strong); border-radius: 8px;
+              box-shadow: 0 -8px 24px rgba(0,0,0,.6); padding: 4px; }
+  .costList .it { display: flex; align-items: center; gap: 7px; padding: 4px 7px; border-radius: 5px; cursor: pointer;
+                  font-size: 12px; color: var(--text-primary); white-space: nowrap; }
+  .costList .it:hover { background: var(--bg-hover); }
+  .costList .it.on { background: var(--accent-soft); color: var(--accent); }
   .costList .it img { width: 16px; height: 16px; flex: 0 0 16px; }
-  /* **别漏这条**：画布里的 .hidden 只对 #linkKnob / .pop 定义过，costList 不写就永远显示（"一开就展开、关不掉"的真凶） */
+  /* 必须保留 .costList.hidden 显隐规则 */
   .costList.hidden { display: none; }
 </style>
 </head>
@@ -572,16 +630,27 @@ function positionsFor(parentG, childG) {
 }
 
 function renderWarband(data) {
+  const now = () => typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const renderStart = now();
+  const reuse = renderWarband._hasFrame && DATA.sourcePack === (data || {}).sourcePack;
+  const previousCards = CARDSBYGROUP, previousLinks = LINKELS;
+  const groupKey = g => JSON.stringify([g, (g.units || []).map(u => [(data.icons || {})[u], (data.names || {})[u], (data.unitExcl || {})[u]])]);
+  const retained = new Map();
+  if (reuse) for (const g of ((data || {}).groups || [])) {
+    const old = previousCards[g.unit_group];
+    if (old && old[0] && old[0]._renderKey === groupKey(g)) retained.set(g.unit_group, old);
+  }
+  renderWarband._hasFrame = true;
   closeCardContextMenu();
   if (DATA.sourcePack !== (data || {}).sourcePack) hidePop('tabFactionPop');
   DATA = data || { groups: [], links: [] };
   const tree = document.getElementById('tree');
-  for (const el of Array.from(tree.querySelectorAll('.card'))) el.remove();
+  for (const el of Array.from(tree.querySelectorAll('.card'))) if (!retained.has(el.dataset.group)) el.remove();
   const svg = document.getElementById('links');
-  svg.innerHTML = '';
+  if (!reuse) svg.innerHTML = '';
   // 升级线加方向箭头（parent=base 来源 → child=target 结果），尖端精确落在目标边缘。
   // 用 polygon 不用 path：画布多处按 '#links path' 遍历（过滤/自检），别把 marker 里的形状算成一条线。
-  {
+  if (!reuse) {
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
     const mk2 = document.createElementNS('http://www.w3.org/2000/svg', 'marker');
     mk2.setAttribute('id', 'arrowDir');
@@ -610,10 +679,16 @@ function renderWarband(data) {
 
   let drawn = 0;
   const seenPair = new Set();                       // 一对组只画一条线（两个方向算同一对，双保险）
+  const oldLinks = new Map((reuse ? previousLinks : []).map(record => [[record.c, record.p].sort().join('|'), record]));
   for (const L of (DATA.links || [])) {
     const pairKey = [L.c, L.p].sort().join('|');
     if (seenPair.has(pairKey)) continue;             // 后到的先画……同对重复的直接跳过
     seenPair.add(pairKey);
+    const shapeKey = JSON.stringify([L, GROUPS[L.c], GROUPS[L.p]]);
+    const oldLink = oldLinks.get(pairKey);
+    if (oldLink && oldLink._renderKey === shapeKey) {
+      LINKELS.push(oldLink); oldLinks.delete(pairKey); drawn++; continue;
+    }
     const d = linkPath3(L);
     if (d === null) continue;
     // ① 命中线（透明、14px）：点/悬停都靠它，不用精准点在那 2px 上
@@ -630,6 +705,7 @@ function renderWarband(data) {
     el.dataset.c = L.c; el.dataset.p = L.p;
     el.dataset.cat = hit.dataset.cat;
     const rec = { el: el, hit: hit, c: L.c, p: L.p, cp: L.cp, pp: L.pp, mo: L.mo, k: L.k || '', rc: L.rc || '', rr: L.rr || 0, rs: L.rs || 0 };
+    rec._renderKey = shapeKey;
     const pickIt = ev => { ev.stopPropagation(); if (mode === 'select') selectLink(rec); };
     hit.addEventListener('click', pickIt);
     el.addEventListener('click', pickIt);
@@ -638,9 +714,16 @@ function renderWarband(data) {
     LINKELS.push(rec);
     drawn++;
   }
+  for (const old of oldLinks.values()) { old.el.remove(); old.hit.remove(); }
   drawNoLinkRoutes();          // 「无连线」开关：有路线没连线的对 → 临时黄色虚线（只在 UI 层）
 
   for (const g of (DATA.groups || [])) {
+    if (retained.has(g.unit_group)) {
+      CARDSBYGROUP[g.unit_group] = retained.get(g.unit_group);
+      cards += (g.units || []).length;
+      ((g.units || []).length ? g.units : ['(空组)']).forEach((u, i) => cardRects.push({ unit: u, x: g.x + i * SLOT, y: g.y }));
+      continue;
+    }
     if (!g.units || g.units.length === 0) {
       // 空组：虚线占位框（新建分组之后要能看见、能选中、能往里拖兵）
       const ph = document.createElement('div');
@@ -774,12 +857,14 @@ function renderWarband(data) {
     const again = LINKELS.find(L => L.c === keepLink.c && L.p === keepLink.p);
     if (again) { linkSel = null; selectLinkSilent(again); }
   }
+  for (const g of (DATA.groups || [])) for (const card of (CARDSBYGROUP[g.unit_group] || [])) card._renderKey = groupKey(g);
   // 过滤会改 display，但不动对比度类；选中态在 selectCard 里维护
   // 「查看已有升级」面板开着的时候跟着数据重算（改金额/交换/删除之后行要立刻变）
   if (upgGroups.length > 0 && !document.getElementById('upgPop').classList.contains('hidden')) buildUpgPanel();
   // 画线面板开着也重算一次：刚点的箭头要立刻亮起来（数据已经落进编辑集）
   if (lineCur && !document.getElementById('linePop').classList.contains('hidden')) buildLinePop();
   report({ type: 'rendered', groups: (DATA.groups || []).length, cards: cards, links: drawn,
+           renderMs: now() - renderStart, reusedGroups: retained.size,
            linkRows: (DATA.links || []).length, icons: Object.keys(DATA.icons || {}).length,
            pages: (DATA.pages || []).length, routes: DATA.diag ? DATA.diag.routes : null,
            routeNoLink: DATA.diag ? DATA.diag.routeNoLink.length : null,
@@ -1729,7 +1814,7 @@ function paintMulti() {
       multiGroups = []; paintMulti();
     });
     mk('删除这些组', 'danger', () => {
-      for (const g of multiGroups.slice()) report({ type: 'removeGroup', group: g });
+      report({ type: 'removeGroups', groups: multiGroups.slice() });
       multiGroups = []; paintMulti();
     });
     mk('清空选择', '', () => { multiGroups = []; paintMulti(); });
@@ -1799,7 +1884,7 @@ function openNewPop(mode) {
   const curName = kind => {
     const m = ((DATA.pageArtName || {})[curCat] || {});
     const n = kind === 'btn' ? m.btn : m.bg;
-    return n || (kind + (curCat ? curCat.toLowerCase() : '') + '.png');
+    return n || (stageOfKind(kind) + (curCat ? curCat.toLowerCase() : '') + '.png');
   };
   const curUrl = kind => kind === 'background_images_'
     ? ((DATA.pageBg || {})[curCat] || '') : ((DATA.pageBtn || {})[curCat] || '');
@@ -1842,7 +1927,7 @@ function openNewPop(mode) {
     };
     // 第一格永远是「保持当前」（= 这个页签现在用的那张，来自当前包）
     const cur = (kind === 'btn' ? (DATA.pageBtn || {})[curCat] : (DATA.pageBg || {})[curCat]) || '';
-    cell('', curCat ? ('保持当前：' + curName(prefix)) : '保持当前', cur, '　（这张来自当前包）');
+    cell('', curCat ? ('保持当前：' + curName(kind)) : '保持当前', cur, '　（这张来自当前包）');
     if (looksLikeKeep(prefix)) cell('__donor__', '跟默认母版一样', '', '　（新建页签没选图时用它）');
     for (const a of entries)
     {
@@ -1980,8 +2065,9 @@ document.getElementById('npOk').onclick = () => {
     report({ type: 'renameTab', old: npRenameOld, new: key, fileName: fileName });
   } else {
     // 换图：目标页签（右键菜单进来的 = 被右键那个；否则当前页签）—— 用全局 npArtCat（外层绑定，见声明处）
-    if (!activePage) { alert('先选一个页签'); return; }
-    report({ type: 'setTabArt', category: npArtCat || activePage,
+    const targetCat = npArtCat || activePage;
+    if (!targetCat) { alert('先选一个页签'); return; }
+    report({ type: 'setTabArt', category: targetCat,
              bg: npArt.bg || '', btn: npArt.btn || '' });
   }
   hidePop('newPop');
@@ -2665,7 +2751,7 @@ addEventListener('keydown', e => {
   if (e.key === 'Delete' || e.key === 'Backspace') {
     if (multiGroups.length > 0) {
       e.preventDefault();
-      for (const gk of multiGroups.slice()) report({ type: 'removeGroup', group: gk });
+      report({ type: 'removeGroups', groups: multiGroups.slice() });
       multiGroups = []; paintMulti();
     }
     return;

@@ -279,6 +279,18 @@ chk('没有右键目标时（普通入口）：category 回退到当前页签',
 
 console.log('⑦c 换图缩略图右键 →「从包中删除」（清旧图/素材）');
 clear();
+const artAlerts = [];
+ctx.alert = message => artAlerts.push(message);
+vm.runInContext("activePage = null; npTargetCat = 'SKV4'; openNewPop('art'); document.getElementById('npOk').onclick();", ctx);
+chk('全部视图右键具体页签可应用换图', last() && last().type === 'setTabArt' && last().category === 'SKV4', last());
+chk('全部视图有效目标不会弹出先选页签', artAlerts.length === 0, artAlerts);
+vm.runInContext("DATA.pageArtName = { SKV4: {bg:'background_images_actual.png', btn:'button_upgrade_actual.png'} }; activePage='SKV4'; openNewPop('art');", ctx);
+chk('按钮保持当前显示实际按钮文件名', byId.npBtnGrid.children[0].title.startsWith('保持当前：button_upgrade_actual.png'), byId.npBtnGrid.children[0].title);
+chk('背景保持当前显示实际背景文件名', byId.npBgGrid.children[0].title.startsWith('保持当前：background_images_actual.png'), byId.npBgGrid.children[0].title);
+vm.runInContext("DATA.pageArtName = {}; openNewPop('art');", ctx);
+chk('按钮缺少解析文件名时使用按钮前缀', byId.npBtnGrid.children[0].title.startsWith('保持当前：button_upgrade_skv4.png'), byId.npBtnGrid.children[0].title);
+ctx.alert = () => {};
+clear();
 vm.runInContext("activePage = 'SKV4'; openNewPop('art');", ctx);      // 重开对话框，拿到最新的网格
 vm.runInContext("document.getElementById('artMenu');", ctx);          // 预热：桩按需创建元素（真实页面里它是静态 DOM）
 vm.runInContext("document.getElementById('artMenu').classList.add('hidden');", ctx);   // 桩不解析静态 HTML 的 class，手动还原初始态
@@ -1482,6 +1494,29 @@ chk('Shift 精调后的快速拖动也使用实际坐标提交', slowShift.edits
   && slowShift.edits[0].x === 147 && slowShift.edits[0].y === 267, slowShift);
 ctx.Date = actualDate;
 vm.runInContext("snapOn=false; snapMode='vertex'; zoom=1;",ctx);
+console.log('增量画布回归');
+const incremental = vm.runInContext(`(() => {
+  const data = {sourcePack:'incremental.pack',groups:[
+    {unit_group:'incA',x:100,y:100,category:'EMP',units:['one','two']},
+    {unit_group:'incB',x:300,y:100,category:'EMP',units:['three']}
+  ],links:[{c:'incB',p:'incA',cp:4,pp:2}],pages:['EMP'],icons:{},names:{}};
+  renderWarband(data);
+  const kept = CARDSBYGROUP.incB[0];
+  const changed = JSON.parse(JSON.stringify(data)); changed.groups[0].units.pop();
+  renderWarband(changed);
+  const reused = CARDSBYGROUP.incB[0] === kept && CARDSBYGROUP.incA.length === 1;
+  renderWarband(data);
+  const undo = CARDSBYGROUP.incA.length === 2 && CARDSBYGROUP.incB[0] === kept;
+  const other = JSON.parse(JSON.stringify(data)); other.sourcePack='different.pack';
+  renderWarband(other);
+  const switched = CARDSBYGROUP.incB[0] !== kept;
+  renderWarband({...other, groups:[other.groups[1]], links:[]});
+  return {reused,undo,switched,removed:!CARDSBYGROUP.incA,links:LINKELS.length};
+})()`,ctx);
+chk('删除单牌复用未变化组的 DOM', incremental.reused, incremental);
+chk('撤销恢复双兵组且保留其他组', incremental.undo, incremental);
+chk('切换同 key 的不同包不复用旧兵牌', incremental.switched, incremental);
+chk('删除整组不遗留兵牌与连线', incremental.removed && incremental.links === 0, incremental);
 console.log();
 if (bad) { console.log('【结果】✗ ' + bad + ' 项不通过'); process.exit(1); }
 console.log('【结果】✓ 全部 ' + good + ' 项通过');

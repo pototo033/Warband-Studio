@@ -27,6 +27,7 @@ public static partial class WarbandAmender
     public static int Apply(PackArchive pack, PackArchive? vanilla, WarbandEdits e, Schema schema,
                             Dictionary<string, byte[]> repl, List<string> notes)
     {
+        using var fileSource = DuplicateUpgradeArchive.OpenView(pack.FilePath, e.TableReplacements);
         var previousBuffers=e.TableReplacements.Keys.ToArray();
         TabFileBindingOperations.NormalizeRecovered(pack,e,schema,notes);
         foreach(var path in previousBuffers)
@@ -732,20 +733,15 @@ public static partial class WarbandAmender
         // 来源按顺序找：**本包** → **原版包** → **本地文件**（素材库里那份）。
         // 注意读字节要用"它来自哪个包"的那个 PackArchive —— 早先这里统一用 pack.ReadDecoded，
         // 一旦来源是原版包就会读错（或直接抛异常）。
-        foreach (var (target, source) in e.FileReplacements)
+        var sources = new PendingFileSources(fileSource, e.FileReplacements, repl, vanilla);
+        // 全部来源先解析，输出顺序不影响链式复制；同目标只执行最后一次意图。
+        var resolved = e.FileReplacements.GroupBy(x => PendingFileSources.Normalize(x.Target), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.Last()).Select(x => (x.Target, x.Source, Data: sources.Read(x.Target)
+                ?? throw new InvalidDataException($"换图来源不存在：{x.Source}；已停止保存，原包保持不变。"))).ToArray();
+        foreach (var (target, source, data) in resolved)
         {
-            byte[]? data = null;
-            var inPack = pack.Find(source) ?? pack.VisibleEntries.FirstOrDefault(x =>
-                string.Equals(x.Path.Replace('/', '\\'), source.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
-            if (inPack is not null) data = pack.ReadDecoded(inPack);
-            else
-            {
-                var inVan = vanilla?.Find(source) ?? vanilla?.VisibleEntries.FirstOrDefault(x =>
-                    string.Equals(x.Path.Replace('/', '\\'), source.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase));
-                if (inVan is not null && vanilla is not null) data = vanilla.ReadDecoded(inVan);
-                else if (File.Exists(source)) data = File.ReadAllBytes(source);
-            }
-            if (data is null) { notes.Add($"换图：找不到来源 {source}（跳过）"); continue; }
+            // 链式移动的中间目标只供读源，不应被末尾“本轮写入优先”规则重新写回。
+            if (e.RemoveFiles.Any(p => PendingFileSources.Normalize(p).Equals(PendingFileSources.Normalize(target), StringComparison.OrdinalIgnoreCase))) continue;
             // **换图不丢旧图**（用户 2026-10-09 要的）：目标现在有内容（包里 / 本轮缓冲里）且和来源**不一样**时，
             // 先把旧内容**挪成 `<原名>_1.png`**（撞名依次 _2/_3…）保留下来再写新内容 ——
             // 以前是直接覆盖（用户实测："原来的 emp2 直接被覆盖掉了"）。旧图变成没人引用的素材，
@@ -804,10 +800,11 @@ public static partial class WarbandAmender
             //     （用户实测：SKVG→SKV2 把 SKV 正在用的 background_images_skv2.png 顶掉了 ✗）；
             //   · 源图如果是"本次换图"改过的（在 repl 里）→ 取**本轮缓冲**的字节，并撤掉旧名那条替换：
             //     旧文件保持包里原样（真·改名），新名字带上换的图（不然换图会被改名整块吃掉 ✗）。
-            static bool InPackOrRepl(PackArchive pk, Dictionary<string, byte[]> rp, string path)
+            bool InPackOrRepl(PackArchive pk, Dictionary<string, byte[]> rp, string path)
             {
                 var norm = path.Replace((char)92, '/');
                 if (rp.Keys.Any(k => k.Replace((char)92, '/').Equals(norm, StringComparison.OrdinalIgnoreCase))) return true;
+                if (e.RemoveFiles.Any(p => PendingFileSources.Normalize(p).Equals(norm, StringComparison.OrdinalIgnoreCase))) return false;
                 return pk.VisibleEntries.Any(x => x.Path.Replace((char)92, '/').Equals(norm, StringComparison.OrdinalIgnoreCase));
             }
             static void DropRepl(Dictionary<string, byte[]> rp, string path)
@@ -886,11 +883,12 @@ public static partial class WarbandAmender
                     }
                 }
                 var dstPath = $"ui/skins/default/warband_upgrades/{newLowFile}";
+                e.RemoveFiles.RemoveAll(p => PendingFileSources.Normalize(p).Equals(dstPath, StringComparison.OrdinalIgnoreCase));
                 repl[dstPath] = srcBytes;
                 DropRepl(repl, srcPath);
                 // **真·改名 = 挪**：旧条目从包里删掉（用户要的："直接把原图重命名"，不是复制一张留着旧的）。
                 // 只有"别的页签还在用"才会走上面的分支保留旧名。
-                if (pack.Find(srcPath) is not null && !e.RemoveFiles.Contains(srcPath, StringComparer.OrdinalIgnoreCase))
+                if (!sameKey && pack.Find(srcPath) is not null && !e.RemoveFiles.Contains(srcPath, StringComparer.OrdinalIgnoreCase))
                     e.RemoveFiles.Add(srcPath);
                 changed++;
                 artRenames.Add((kind, oldLowFile, newLowFile));
@@ -1093,6 +1091,10 @@ public static partial class WarbandAmender
             {
                 var r = WarbandNewTab.Build(pack, key, donor, repl, notes, bgSrc, btnSrc);
                 if (!r.Ok) { notes.Add($"新建页签 {key} 失败：{r.Error}"); continue; }
+                // 新建后又换图：克隆母版不能覆盖后来的换图意图。
+                foreach (var item in resolved.Where(x => x.Target.Equals(TwuiTabs.SkinDir + TwuiTabs.ConventionName("background_images_", key), StringComparison.OrdinalIgnoreCase)
+                    || x.Target.Equals(TwuiTabs.SkinDir + TwuiTabs.ConventionName("button_upgrade_", key), StringComparison.OrdinalIgnoreCase)))
+                    repl[item.Target] = item.Data;
                 createdTabDonors.Add((r.Key, r.Donor));
                 changed += r.Files.Count;
                 changed += AddRows(pack, vanilla, Cats, schema, repl, notes,

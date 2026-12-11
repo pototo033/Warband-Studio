@@ -70,7 +70,7 @@ public sealed partial class MainViewModel
             _settings.Save();
             PruneRecentProjects();
             var references = await RestoreProjectReferencesAsync();
-            var packs = info.Packs.Select(rel => ProjectStore.FullPath(dir, rel)).Where(File.Exists).ToList();
+            var packs = ProjectStore.SessionPacks(dir, info).Select(rel => ProjectStore.FullPath(dir, rel)).Where(File.Exists).ToList();
             if (packs.Count > 0 && !await OpenPackPathAsync(packs[0], open: true, asUnitPack: false)) return false;
             Status = packs.Count > 0
                 ? $"工程「{info.Name}」已打开：{Path.GetFileName(packs[0])}"
@@ -111,7 +111,8 @@ public sealed partial class MainViewModel
             var info = ProjectStore.Ensure(dir, prefillKey: _settings.GroupKeyPrefix);
             var validPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var failedPacks = new List<string>();
-            foreach (var relative in info.Packs)
+            var restorePacks = ProjectStore.SessionPacks(dir, info);
+            foreach (var relative in restorePacks)
             {
                 var candidate = ProjectStore.FullPath(dir, relative);
                 if (!File.Exists(candidate)) continue;
@@ -127,6 +128,15 @@ public sealed partial class MainViewModel
                     FileLog.Write("工程包预检失败：" + candidate, ex);
                 }
             }
+            // 旧工程只有识别清单且最后一个包已损坏时，仍允许选择一份健康的本工程包继续工作。
+            if (info.OpenPacks is null && validPacks.Count == 0 && failedPacks.Count > 0)
+                foreach (var relative in info.Packs.Except(restorePacks, StringComparer.OrdinalIgnoreCase))
+                {
+                    var candidate = ProjectStore.FullPath(dir, relative);
+                    if (!File.Exists(candidate) || !ProjectStore.SessionPacks(dir, new ProjectInfo { PackDir = info.PackDir, Packs = [relative] }).Any()) continue;
+                    try { using var check = DuplicateUpgradeArchive.OpenView(candidate); validPacks.Add(candidate); restorePacks.Add(relative); break; }
+                    catch (Exception ex) { failedPacks.Add($"{Path.GetFileName(candidate)}：{ex.Message}"); }
+                }
             if (validPacks.Count == 0 && failedPacks.Count > 0)
             {
                 Status = "工程未切换：没有可打开的包；" + string.Join("；", failedPacks);
@@ -143,7 +153,7 @@ public sealed partial class MainViewModel
             var references = await RestoreProjectReferencesAsync();
             // **按识别清单打开所有包**（工程目录里没被识别的包不自动开）；LastPack 放最后开 = 激活的画布
             var all = ProjectStore.PacksIn(dir);
-            var toOpen = info.Packs
+            var toOpen = restorePacks
                 .Select(rel => ProjectStore.FullPath(dir, rel))
                 .Where(f => f.Length > 0 && validPacks.Contains(f))
                 .ToList();
@@ -169,6 +179,7 @@ public sealed partial class MainViewModel
                      (missing > 0 ? $"（{missing} 个清单里的包不在了，已跳过）" : ""),
             };
             if (failedPacks.Count > 0) Status += $"；{failedPacks.Count} 个包未打开：" + string.Join("；", failedPacks);
+            RememberOpenProjectPacks();
             Status += references;
             FileLog.Write($"工程：打开 {dir}（项目 key「{info.ProjectKey}」，识别 {info.Packs.Count} / 目录 {all.Count} 个包，本次开 {opened} 个，失败 {failedPacks.Count} 个）");
             return true;
@@ -403,8 +414,20 @@ public sealed partial class MainViewModel
             n++;
         }
         FileLog.Write($"工程：识别清单更新为 {_project.Packs.Count} 个包" + (n > 0 ? $"（顺手打开了 {n} 个新勾的）" : ""));
+        RememberOpenProjectPacks();
         Status = $"识别清单已更新：{_project.Packs.Count} 个包会在打开工程时自动打开" +
                  (n > 0 ? $"（已打开 {n} 个新勾选的）" : "");
+    }
+
+    private void RememberOpenProjectPacks()
+    {
+        if (_project is null || _projectDir.Length == 0 || _projectReferencesSuspended > 0) return;
+        _project.OpenPacks = _backend.Packs.Where(session => !session.IsUnitPack && session.PackPath is not null)
+            .Select(session => ProjectStore.RelPath(_projectDir, session.PackPath!))
+            .Where(path => _project.Packs.Contains(path, StringComparer.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var active = _backend.Pack?.PackPath is { } pack ? ProjectStore.RelPath(_projectDir, pack) : "";
+        _project.LastPack = _project.OpenPacks.Contains(active, StringComparer.OrdinalIgnoreCase) ? active : _project.OpenPacks.LastOrDefault() ?? "";
+        ProjectStore.Save(_projectDir, _project);
     }
 
 }

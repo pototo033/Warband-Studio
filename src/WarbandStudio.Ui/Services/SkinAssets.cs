@@ -24,13 +24,14 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
     private readonly string _tag = string.IsNullOrWhiteSpace(packTag) ? "common" : packTag!;
     private string Url(string cacheName)
     {
-        // 带版本号（文件最后写入时间）：换了图/重新抽过之后 URL 会变，WebView2 才会重新取图。
+        // 内容指纹不依赖文件时间粒度，同名图片内容变化时 WebView2 必须重新取图。
         // 不带的话同名 URL 会用浏览器缓存 —— 表现就是"换图应用了、画布/游戏里却还是旧图"。
         var v = "";
         try
         {
             var f = Path.Combine(CacheDir, cacheName);
-            if (File.Exists(f)) v = "?v=" + File.GetLastWriteTimeUtc(f).Ticks;
+            if (File.Exists(f)) v = "?v=" + (_fingerprints.TryGetValue(cacheName, out var hash) ? hash
+                : Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f))));
         }
         catch { }
         return "http://skins.local/" + Uri.EscapeDataString(_tag) + "/" + Uri.EscapeDataString(cacheName) + v;
@@ -53,6 +54,38 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
     public PackArchive? Pack => pack;
 
     private readonly Dictionary<string, string> _urls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _gate = new();
+    private readonly Dictionary<string, string> _fingerprints = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _pendingNames = new(StringComparer.OrdinalIgnoreCase);
+
+    private void Write(string name, byte[] bytes)
+    {
+        SkinCacheFile.Write(Path.Combine(CacheDir, name), bytes);
+        _fingerprints[name] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+
+    public string StageBytes(byte[] bytes, string cacheName)
+    {
+        lock (_gate)
+        {
+            var key = "local:bytes:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+            if (!_keys.TryGetValue(cacheName, out var old) || old != key || !File.Exists(Path.Combine(CacheDir, cacheName)))
+                Write(cacheName, bytes);
+            _keys[cacheName] = key;
+            return Url(cacheName);
+        }
+    }
+
+    /// <summary>声明式同步当前编辑；被撤销的槽位恢复底本，保留仍在编辑的其他槽位。</summary>
+    public void SynchronizeStaged(IReadOnlyDictionary<string, byte[]> images)
+    {
+        lock (_gate)
+        {
+            foreach (var name in _pendingNames.Where(n => !images.ContainsKey(n)).ToArray()) DropCache(name);
+            _pendingNames.Clear();
+            foreach (var (name, bytes) in images) { StageBytes(bytes, name); _pendingNames.Add(name); }
+        }
+    }
     /// <summary>每个缓存文件是"从哪来的"（`pack:&lt;包内路径&gt;` / `local:&lt;本地文件&gt;`）。
     /// 缓存目录是**跨会话**的：老版本只看"文件在不在"就复用 → 上一版抽的图会一直顶在上面
     /// （换了图/存过包之后画布还是旧图，看着就像"换图没生效"）。现在同一进程里第一次用**必重抽**，
@@ -63,7 +96,10 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
     /// 页签的图**按各自 twui 里实际引用的文件名**给（改名后会带 _N、老遗留可能不是 key）。</summary>
     public Dictionary<string, string> Prepare(IEnumerable<(string Cat, string BgName, string BtnName)> pages)
     {
+        lock (_gate)
+        {
         Directory.CreateDirectory(CacheDir);
+        _urls.Clear(); // 页签或暂存槽位被撤销后，不能继续暴露上一帧 URL。
         var list = pages.ToArray();
         PrepareExternal(Fixed.Select(x => x.Inner).Concat(list.SelectMany(x => new[] { x.BgName, x.BtnName })
             .Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => TwuiTabs.SkinDir + x)));
@@ -79,7 +115,8 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
             if (!string.IsNullOrWhiteSpace(btnFile) &&
                 Extract($"ui/skins/default/warband_upgrades/{btnFile}", btnFile) is { } u3) _urls["btn:" + cat] = u3;
         }
-        return _urls;
+        return new(_urls, StringComparer.OrdinalIgnoreCase);
+        }
     }
 
     /// <summary>按包内路径抽一张图到缓存，返回页面用的 url（素材库缩略图）。</summary>
@@ -96,31 +133,38 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
     /// <summary>把**本地素材文件**（素材库里的那份）拷进缓存，返回页面用的 url（画布/预览都用它）。</summary>
     public string? StageLocalFile(string localPath, string cacheName)
     {
+        lock (_gate)
+        {
         try
         {
             if (!File.Exists(localPath)) return null;
             Directory.CreateDirectory(CacheDir);
             var target = Path.Combine(CacheDir, cacheName);
-            File.Copy(localPath, target, overwrite: true);
-            _keys[cacheName] = LocalKey(localPath);      // 暂存的这张**优先**：Prepare 别拿包里的旧图顶掉它
+            var key = LocalKey(localPath);
+            if (_keys.TryGetValue(cacheName, out var existing) && existing == key && File.Exists(target)) return Url(cacheName);
+            Write(cacheName, File.ReadAllBytes(localPath));
+            _keys[cacheName] = key;
             return Url(cacheName);
         }
         catch (Exception ex) { log?.Invoke($"素材 {cacheName} 抽到缓存失败：{ex.Message}"); return null; }
+        }
     }
 
-    private static string LocalKey(string path) => "local:" + path;
+    private static string LocalKey(string path) => "local:" + path + "|" + new FileInfo(path).Length + "|" + File.GetLastWriteTimeUtc(path).Ticks;
 
     /// <summary>某页签的背景图 url（没有就 null）。</summary>
-    public string? Background(string? category) =>
-        category is not null && _urls.TryGetValue("bg:" + category, out var u) ? u : null;
+    public string? Background(string? category)
+    { lock (_gate) return category is not null && _urls.TryGetValue("bg:" + category, out var u) ? u : null; }
 
     /// <summary>某页签的按钮图 url（没有就 null）。</summary>
-    public string? Button(string? category) =>
-        category is not null && _urls.TryGetValue("btn:" + category, out var u) ? u : null;
+    public string? Button(string? category)
+    { lock (_gate) return category is not null && _urls.TryGetValue("btn:" + category, out var u) ? u : null; }
 
     /// <summary>清掉缓存里的某个文件（换图 / 重建页签时别让旧图顶上来）。</summary>
     public void DropCache(string cacheName)
     {
+        lock (_gate)
+        {
         try
         {
             var f = Path.Combine(CacheDir, cacheName);
@@ -128,24 +172,31 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
         }
         catch { /* 删不掉就用旧的，不致命 */ }
         _keys.Remove(cacheName);
+        _fingerprints.Remove(cacheName);
+        }
     }
 
     /// <summary>撤掉本会话"暂存"的页签图（换图/新建页签预览）。撤销/放弃编辑后调一次：
     /// 不然画布还挂着已经撤掉的那张图，看着像"撤销没生效"。素材库缩略图（uilib_/art_）不动。</summary>
     public void DropStaged()
     {
+        lock (_gate)
+        {
         foreach (var name in _keys.Where(kv => kv.Value.StartsWith("local:", StringComparison.OrdinalIgnoreCase)
                                              && (kv.Key.StartsWith("background_images_", StringComparison.OrdinalIgnoreCase)
                                               || kv.Key.StartsWith("button_upgrade_", StringComparison.OrdinalIgnoreCase)))
                                   .Select(kv => kv.Key).ToList())
             DropCache(name);
+        }
     }
 
     private string? Extract(string inner, string cacheName, string? keyAs = null)
     {
+        lock (_gate)
+        {
         var target = Path.Combine(CacheDir, cacheName);
         var key = "pack:" + inner;
-        if (_keys.TryGetValue(cacheName, out var have) && File.Exists(target))
+        if (keyAs is null && _keys.TryGetValue(cacheName, out var have) && File.Exists(target))
         {
             // 本会话换图/新建页签暂存的那张 → 画布要看它（包里的还没写进去）
             if (have.StartsWith("local:", StringComparison.OrdinalIgnoreCase)) return Url(cacheName);
@@ -158,7 +209,7 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
         {
             try
             {
-                File.WriteAllBytes(target, pack.ReadDecoded(e));
+                Write(cacheName, pack.ReadDecoded(e));
                 _keys[cacheName] = keyAs ?? key;   // 换图预览暂存记 "local:pack:<目标>"（见 StageFromPack）
                 return Url(cacheName);
             }
@@ -167,13 +218,14 @@ public sealed class SkinAssets(PackArchive? pack, string? gameDir, Action<string
         PrepareExternal([inner]);
         if (_external.TryGetValue(inner, out var bytes))
         {
-            File.WriteAllBytes(target, bytes);
+            Write(cacheName, bytes);
             _keys[cacheName] = keyAs ?? key;
             return Url(cacheName);
         }
         // 无来源的旧文件不能证明解析成功；暂存预览已由上方 local: 分支保留。
         log?.Invoke($"页签图片缺失：{inner}；当前包、声明依赖和原版UI均未找到，未使用旧缓存。");
         return null;
+        }
     }
 
     private readonly Dictionary<string, byte[]> _external = new(StringComparer.OrdinalIgnoreCase);

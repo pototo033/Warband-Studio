@@ -11,7 +11,8 @@ namespace WarbandStudio.Ui;
 /// </summary>
 public partial class MainWindow : Window
 {
-    private readonly MainViewModel _vm = new();
+    private readonly MainViewModel _vm;
+    private TutorialCenterWindow? _tutorialWindow;
     private System.Windows.Point? _dragFrom;   // 兵种库拖拽起点（判断是不是"拖"而不是"点"）
     private Task _tableCommit = Task.CompletedTask;
     private System.Windows.Controls.DataGrid? _editingTable;
@@ -47,10 +48,21 @@ public partial class MainWindow : Window
         _vm.ApplyCanvasEdit(message);
     }
 
-    public MainWindow()
+    public MainWindow() : this(AppSettings.Load()) { }
+
+    public MainWindow(AppSettings settings)
     {
+        _vm = new MainViewModel(settings);
         InitializeComponent();
         DataContext = _vm;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == System.Windows.Input.Key.F1)
+            {
+                OpenTutorialCenter();
+                e.Handled = true;
+            }
+        };
         _vm.UpdateRestartRequested += () => { _forceClosing = true; Close(); };
         _vm.UpdateSessionLockChanged += locked => IsEnabled = !locked;
         _vm.SaveFailureReported += detail => Dispatcher.BeginInvoke(() =>
@@ -66,6 +78,8 @@ public partial class MainWindow : Window
         };
         _vm.GameDirRequested += AskGameDirAsync;
         _vm.PackOpened += PushCanvasData;
+        _vm.CanvasChanged += PushCanvasData;
+        LayoutUpdated += (_, _) => AlignCanvasHost();
         _vm.UnitPicked += (unit, url) => CanvasHost.SendAddUnit(unit, url);
         _vm.FilterRequested += (race, faction) => CanvasHost.SendFilter(race, faction);
         // **自检模式（--ui-selftest）无人值守**：所有确认自动应答（否则某个确认框一弹就卡死整轮自检 —— ⑱ 踩过）
@@ -432,39 +446,136 @@ public partial class MainWindow : Window
         _vm.RemovePackFile(item);
     }
 
-    /// <summary>文件树右键 →「重命名…」。</summary>
-    /// <summary>使用教程的步骤（"PPT 式"：一步指一个地方 + 说清那块是干嘛的）。</summary>
+    /// <summary>使用引导（v1.8.14 全功能暗幕聚光灯引导：支持自动切换对应页签后再聚焦）。</summary>
     private List<Views.TourWindow.Step> TourSteps() =>
     [
-        new("", "欢迎使用战帮树工坊",
-            "这是一个以 pack 为中心的战帮树编辑工具：打开 .pack → 在画布上摆兵牌 / 连升级 → 保存写回。\n" +
-            "下面用几步把各个区域指给你看。随时可以「跳过教程」，之后在左上工具栏「教程」或左下「全局选项 → 再看教程」里重看。\n"),
-        new("TreeFiles", "① 左栏：文件树",
-            "打开包后这里列出包里的文件（双击表文件 = 打开表视图）。\n" +
-            "红色加粗 = 这次保存会动到的文件；「（待导出）」= 还没写进包的新文件。\n" +
-            "右键：重命名 / 删除 / 打开所在文件夹（定位到包）。\n"),
-        new("CanvasHost", "② 中间：战帮画布",
-            "每个包一张画布。左上「选择 / 吸附 / 无连线」。\n" +
-            "拖兵牌 = 改坐标（拖动即应用，保存时落表；点选不会误挪）；点两个组「链接」= 建升级；点连线 = 改金额/等级、交换方向、删除；升级线上的箭头表示方向（parent → child）。\n" +
-            "右侧页签列：切换 / 新建 / 重命名 / 换图 / 从其他 mod 导入页签。「无连线」会把有升级没画线的对用黄色虚线画出来（只在画布上，不写表）。\n"),
-        new("RightTabs", "③ 右上：种族 / 派系 与 成本工坊",
-            "第一页按种族 / 派系筛兵（选完画布自动切到对应页签）；\n" +
-            "第二页「成本工坊」新建/修改升级成本（金币 + 其他资源），成本写进当前打开的那个包（面板上会写明包名）。\n"),
-        new("ListLibrary", "④ 右下：兵种库",
-            "实时读数据库：双击一张牌 = 往画布加一个组；也可以直接拖到画布上。\n" +
-            "灰显 = 已经在画布上；搜索框里 key 和中文名都能搜。\n"),
-        new("CostTab", "⑤ 成本工坊",
-            "一次写三张表：resource_costs（金币）、资源池、成本↔资源池（其他资源）。\n" +
-            "成本 id 只列打开包里的；「重命名…」= 删旧 + 写新（升级路线会跟着改名）；改完点「保存」写回包。\n"),
-        new("LeftTabs", "⑥ 左下：全局选项 / 诊断·引用 / UI 素材库",
-            "全局选项：游戏目录、备份文件夹（保存时把原包备份到这里，带时间戳、不覆盖旧的）；\n" +
-            "UI 素材库：本地素材，右键「添加到当前包」；诊断·引用：引用体检结果。\n"),
+        new("", "WELCOME · 战帮树工坊", "欢迎使用战帮树工坊（WarbandStudio）",
+            "这是一款面向《全面战争：战锤 3》战帮升级 MOD 的专业可视化工作台：\n" +
+            "支持工程化隔离、原版战帮继承覆盖、1:1 像素画布、三表联动成本工坊、重复兵自动兼容、原生 DB 改表与 MCP AI 协作。\n\n" +
+            "接下来用 10 个步骤为你逐区亮灯导览，全程支持键盘 ← / → 切换，随时可跳过或打开完整实战教程中心。",
+            "小贴士：首次使用建议先在左下「全局选项」确认《战锤 3》游戏根目录，即可自动解析原版兵牌图、中文译名与 RPFM 诊断缓存。"),
+
+        new("MainToolbar", "STEP 01 · 顶部工作台", "工具栏：工程、保存、工具与教程",
+            "顶部按工作流清晰分组：\n" +
+            "• 工程：一键续接「上次工程」、新建或打开工程；\n" +
+            "• 保存：「保存 Pack」（Ctrl+S）带自动备份与全量校验，可开启「自动保存」；\n" +
+            "• 工具：「加载兵种 mod」「诊断」「AI 接口（MCP）」「导出编辑与日志」；\n" +
+            "• 帮助：「✦ 教程中心」（F1）可边查边做，「界面引导」可随时重看本导览。",
+            "顶部菜单栏的「工程 / 视图 / 工具 / 帮助」均已激活，可通过「视图」一键跳转面板或重置三栏宽度。"),
+
+        new("TreeFiles", "STEP 02 · 左上文件树", "工程与 Pack 文件树",
+            "以「工程 → Pack → 全量 DB / UI 文件」层级展示当前工作区。\n" +
+            "• 双击任意 DB 表文件：在中间打开原生高速表视图，可直接改单元格并自动同步引用；\n" +
+            "• 红色加粗文件 = 本次保存会修改到的文件；「（待导出）」= 尚未落盘的新建文件；\n" +
+            "• 右键可导入 WUU 模板、管理工程自动打开清单、查看 20 份历史版本并一键还原。",
+            "文件树已完整展示包内全部 DB 文件，改表和画布编辑共用同一条撤销/重做事务栈。"),
+
+        new("CenterWorkspace", "STEP 03 · 中间主区", "1:1 战帮画布与原版继承",
+            "画布与游戏内 1296×780 战帮面板 1:1 像素对齐，自动合并显示当前 MOD 未替换的原版战帮页签、兵组与路线——纯浏览不产生编辑，首次改动才暂存覆盖。\n" +
+            "• 左键拖牌改坐标（Shift 精调），中键平移，滚轮缩放，空白处框选多选；\n" +
+            "• 左上「选择 / 吸附 / 无连线」：吸附支持 X / Y / 50px 顶点，「无连线」以黄色虚线透视未画线的升级关系；\n" +
+            "• 右侧悬空页签列：支持新建、重命名、换图、复制粘贴本页、跨 mod 导入页签、删除页签与「允许显示的派系 / 种族（含反选）」。",
+            "点选两张兵牌即可建立升级（支持「只升级不连线」与「双向升级」）；点连线可拖动暖金手柄微调折点。"),
+
+        new("TreeFactions", "STEP 04 · 右上视图", "种族与派系筛选",
+            "在「种族 / 派系」树中选择任意种族或传奇派系，画布会自动切换到对应页签，并实时重算每张兵牌的权限角标：\n" +
+            "• 无角标 = 在当前范围内拥有合法军事组或正向专属许可；\n" +
+            "• 蓝色角标 = 没有任何军事组或专属许可；\n" +
+            "• 黄色角标 = 属于其他派系/种族但不包含当前所选范围。",
+            "右键画布兵牌即可「添加归属」或「移除归属…」，精确区分军事组与派系专属正向许可。",
+            () => RightTabs.SelectedItem = RightFactionTab),
+
+        new("ListLibrary", "STEP 05 · 右下兵种库", "实时兵种库与「未分配归属」",
+            "直接读取游戏原版、当前包与参考包的实时数据库，支持按中文名或 unit key 瞬间检索。\n" +
+            "• 双击或直接拖入画布即可创建兵组；按住 Ctrl 将画布兵牌拖回兵种库可快速移除；\n" +
+            "• 切换上方单选到「未分配归属」可找到缺少标准种族/派系归属的特殊或第三方单位；\n" +
+            "• 同一单位支持自由复用在多个兵组和页签中，保存时自动编译重复兵兼容方案。",
+            "重复兵兼容账本仅对本地玩家派系生效，不遍历 AI 回合，零过回合性能负担。",
+            () => RightTabs.SelectedItem = RightFactionTab),
+
+        new("TreeMods", "STEP 06 · 外部兵种", "mod 兵种参考包（工程记忆）",
+            "通过顶栏「加载兵种 mod」导入其他作者的兵种包后，这里会列出每个包新增的单位（自动解析卡图与中文名）。\n" +
+            "• 工程会自动记住已加载的兵种包路径，下次打开同一工程自动加载；\n" +
+            "• 每个 mod 可单独勾选「按种族筛」联动「种族 / 派系」过滤；右键可卸载并取消自动加载。",
+            "若保存时提示外部单位引用缺失，先在这里加载对应兵种 mod，RPFM 校验就会自动识别外部单位。",
+            () => RightTabs.SelectedItem = RightModTab),
+
+        new("CostTab", "STEP 07 · 成本工坊", "三表联动成本工坊与多资源池",
+            "一次提交同步写入 resource_costs、资源池挂点与成本↔资源关联三张表，顶部暖金提示条标明当前写入的目标 Pack。\n" +
+            "• 金币与资源数额均带符号：**负数 = 消耗，正数 = 获得**；\n" +
+            "• 支持多资源组合：「追加资源」保留已有条目，「替换当前」仅更新所选关联；\n" +
+            "• 「重命名…」会自动迁移资源关联并同步改写引用该成本的升级路线。",
+            "新建或修改后可直接在底部「落表预览」核对写入内容，并立即在画布的升级对话框里选用。",
+            () => RightTabs.SelectedItem = CostTab),
+
+        new("LeftTabs", "STEP 08 · 左下设置与诊断", "全局选项、诊断引用与 UI 素材库",
+            "左下分页面板集成三大辅助模块：\n" +
+            "• 全局选项：设置游戏目录、配置项目 key（新组命名「项目key_页签_兵种」）、检查更新与查看实时后端日志；\n" +
+            "• 诊断 · 引用：查看内置 RPFM 4.7.4 与战帮引用完整性体检结果（Error 阻止保存保护原包）；\n" +
+            "• UI 素材库：管理本地背景图与按钮图，导入 PNG 后右键即可添加到当前 Pack。",
+            "保存前每次都会在工程 old/ 目录留存一份历史版本（保留最近 20 份），随时可在「工程 → 历史版本…」回滚。",
+            () => LeftTabs.SelectedItem = LeftGlobalTab),
+
+        new("BtnHelpCenter", "DONE · 随时查阅", "教程中心已就绪，开始创作吧！",
+            "需要查阅更详细的实战步骤（例如页签显示反选真值表、重复兵冲突处理、MCP AI 接口配置、快捷键全表或报错排查）时，随时点击顶栏暖金按钮「✦ 教程中心」或按 F1。\n\n" +
+            "教程中心支持独立停留在侧边，无需关闭即可边看边操作画布！",
+            "每个主要面板右上角的「?」小问号按钮，也可以随时呼出该区域的单步精准帮助。",
+            () => RightTabs.SelectedItem = RightFactionTab),
     ];
 
     /// <summary>全局选项 →「检查更新」（启动时也会自动查一次）。</summary>
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _ = _vm.CheckUpdatesAsync();
 
-    /// <summary>开始/再看教程（左上工具栏「教程」、左下「全局选项 → 再看教程」都调它）。</summary>
+    /// <summary>打开独立「帮助与实战教程」中心窗口（单实例，可指定起始章节）。</summary>
+    private void OpenTutorialCenter(string? chapterId = null)
+    {
+        try
+        {
+            if (_tutorialWindow is { IsLoaded: true })
+            {
+                if (!string.IsNullOrWhiteSpace(chapterId)) _tutorialWindow.SelectChapter(chapterId);
+                if (_tutorialWindow.WindowState == WindowState.Minimized) _tutorialWindow.WindowState = WindowState.Normal;
+                _tutorialWindow.Activate();
+                return;
+            }
+            _tutorialWindow = new Views.TutorialCenterWindow(_vm.AppVersion, StartTour, chapterId) { Owner = this };
+            _tutorialWindow.Closed += (_, _) => _tutorialWindow = null;
+            _tutorialWindow.Show();
+        }
+        catch (Exception ex) { _vm.SetStatus("教程中心打开失败：" + ex.Message); }
+    }
+
+    private void OnOpenHelpCenter(object sender, RoutedEventArgs e) => OpenTutorialCenter();
+    private void OnOpenShortcuts(object sender, RoutedEventArgs e) => OpenTutorialCenter("shortcuts");
+
+    /// <summary>视图菜单：快速切换侧栏面板或重置默认列宽。</summary>
+    private void OnFocusLeftGlobal(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftGlobalTab;
+    private void OnFocusLeftDiag(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftDiagTab;
+    private void OnFocusLeftAssets(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftAssetTab;
+    private void OnFocusRightFaction(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = RightFactionTab;
+    private void OnFocusRightMods(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = RightModTab;
+    private void OnFocusRightCost(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = CostTab;
+    private void OnResetLayout(object sender, RoutedEventArgs e)
+    {
+        ColLeft.Width = new GridLength(320);
+        ColRight.Width = new GridLength(312);
+        _vm.SetStatus("已重置三栏默认宽度");
+    }
+
+    /// <summary>工具菜单 / 后端日志卡片：打开应用日志目录。</summary>
+    private void OnOpenLogFolder(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WarbandStudio");
+            System.IO.Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start("explorer.exe", dir);
+        }
+        catch (Exception ex) { _vm.SetStatus("打开日志目录失败：" + ex.Message); }
+    }
+
+    /// <summary>开始/再看引导（顶栏「界面引导」、菜单「帮助」、全局选项「再看引导」都调它）。</summary>
     private void OnStartTour(object sender, RoutedEventArgs e) => StartTour();
 
     private void StartTour()
@@ -472,23 +583,30 @@ public partial class MainWindow : Window
         try
         {
             _vm.TourDone = true;          // 放过一遍就记上（不再自动弹；随时能重看）
-            new Views.TourWindow(this, TourSteps()).Show();
+            new Views.TourWindow(this, TourSteps(), single: false, openManual: () => OpenTutorialCenter()).Show();
         }
-        catch (Exception ex) { _vm.SetStatus("教程打开失败：" + ex.Message); }
+        catch (Exception ex) { _vm.SetStatus("引导打开失败：" + ex.Message); }
     }
 
-    /// <summary>面板上的小问号：单步说明卡（复用教程窗口）。</summary>
-    private void ShowPanelHelp(string key)
+    /// <summary>面板上的小问号：单步精准说明卡（复用聚光灯引导窗口，并附带直达教程中心入口）。</summary>
+    private void ShowPanelHelp(string key, string? manualChapter = null)
     {
         var step = TourSteps().FirstOrDefault(x => x.Title.Contains(key, StringComparison.Ordinal));
         if (step is null) return;
-        try { new Views.TourWindow(this, [step], single: true).Show(); }
+        try
+        {
+            new Views.TourWindow(
+                this,
+                [step],
+                single: true,
+                openManual: () => OpenTutorialCenter(manualChapter)).Show();
+        }
         catch { }
     }
-    private void OnHelpTree(object sender, RoutedEventArgs e) => ShowPanelHelp("文件树");
-    private void OnHelpFaction(object sender, RoutedEventArgs e) => ShowPanelHelp("种族");
-    private void OnHelpLibrary(object sender, RoutedEventArgs e) => ShowPanelHelp("兵种库");
-    private void OnHelpCost(object sender, RoutedEventArgs e) => ShowPanelHelp("成本工坊");
+    private void OnHelpTree(object sender, RoutedEventArgs e) => ShowPanelHelp("文件树", "projects");
+    private void OnHelpFaction(object sender, RoutedEventArgs e) => ShowPanelHelp("种族", "units");
+    private void OnHelpLibrary(object sender, RoutedEventArgs e) => ShowPanelHelp("兵种库", "units");
+    private void OnHelpCost(object sender, RoutedEventArgs e) => ShowPanelHelp("成本工坊", "costs");
 
     /// <summary>文件树右键 → 打开所在文件夹：包内条目没有真实目录 → 打开**这个包文件所在目录**并选中它。</summary>
     private void OnTreeOpenFolder(object sender, RoutedEventArgs e)
@@ -623,6 +741,16 @@ public partial class MainWindow : Window
         {
             FileLog.Write("画布数据构建失败（可能没打开包或缺表）", e);
         }
+    }
+
+    private void AlignCanvasHost()
+    {
+        // 同一 WebView2 持续承载，不按固定 30px 猜页签条高度（字体/DPI/主题均可改变它）。
+        if (CenterTabsHost.Template?.FindName("PART_SelectedContentHost", CenterTabsHost) is not FrameworkElement content) return;
+        var top = Math.Max(0, content.TranslatePoint(new System.Windows.Point(), CenterTabsHost).Y);
+        var margin = new Thickness(0, top, 0, 0);
+        if (CanvasHost.Margin != margin) CanvasHost.Margin = margin;
+        if (WelcomeHost.Margin != margin) WelcomeHost.Margin = margin;
     }
 
     /// <summary>启动参数（自动化验收用）：--open-table &lt;包内路径&gt; 打开一张表的视图。</summary>

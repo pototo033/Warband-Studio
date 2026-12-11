@@ -9,7 +9,8 @@ public sealed class TreeItem : ObservableObject
     private bool _isExpanded;
     private bool _isSelected;
 
-    public required string Name { get; set; }        // set：待导出文件要在名字后面加「（待导出）」
+    private string _name = "";
+    public required string Name { get => _name; set => Set(ref _name, value); }
     public required string Path { get; init; }
     public bool IsFolder { get; init; }
 

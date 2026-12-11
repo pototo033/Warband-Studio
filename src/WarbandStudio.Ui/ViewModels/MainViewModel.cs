@@ -44,6 +44,7 @@ public sealed partial class MainViewModel : ObservableObject
         _settings = initialSettings;
         _backend = new Backend(_settings, validateStaged);
         _backend.ReferencePackChanged += RememberProjectReference;
+        _backend.EditablePackChanged += RememberOpenProjectPacks;
         _gameDir = _settings.GameDir;
         _backupDir = string.IsNullOrWhiteSpace(_settings.BackupDir)
             ? System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WarbandStudio", "backups")
@@ -318,6 +319,7 @@ public sealed partial class MainViewModel : ObservableObject
             string.Equals(x.PackPath, ct.PackPath, StringComparison.OrdinalIgnoreCase));
         if (session is null) return;
         _backend.SwitchTo(session);
+        RememberOpenProjectPacks();
         PackOpened?.Invoke();
         RefreshLibrarySoon(refreshFactions: false);
         LoadUiAssets();          // 左下「UI 素材库」跟着换成这个包的图
@@ -326,6 +328,13 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>画布数据（JSON）；窗口在打开包之后取一次。</summary>
     public string BuildCanvasJson() { lock (_backend.StateSync) return _backend.BuildWarbandJson(); }
+
+    public event Action? CanvasChanged;
+    private void RefreshMembership()
+    {
+        var units = _backend.CanvasUnits();
+        foreach (var card in _libAll.Concat(_modLibAll)) card.InTree = units.Contains(card.Key);
+    }
 
     /// <summary>画布上拖动了一张牌：记下所属组的新坐标（导出时生效）。</summary>
     public void ApplyCanvasMove(string group, int x, int y)
@@ -573,6 +582,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             var session = _backend.Packs.FirstOrDefault(x => string.Equals(x.PackPath, ct.PackPath, StringComparison.OrdinalIgnoreCase));
             if (session is not null) await _backend.CloseSessionAsync(session);
+            RememberOpenProjectPacks();
             RebuildTree();
         }
         // 关页签的顺序很重要：**先把选中项挪走，再删**。
@@ -814,11 +824,16 @@ public sealed partial class MainViewModel : ObservableObject
                 }
                 case "removeUnit":
                     _backend.RemoveUnitFromGroup(S("group"), S("unit"));
-                    RefreshLibrarySoon();
+                    RefreshMembership();
                     break;
                 case "removeGroup":
                     _backend.RemoveGroup(S("group"));
-                    RefreshLibrarySoon();
+                    RefreshMembership();
+                    break;
+                case "removeGroups":
+                    foreach (var group in m.GetProperty("groups").EnumerateArray().Select(item => item.GetString()!).Distinct(StringComparer.OrdinalIgnoreCase))
+                        _backend.RemoveGroup(group);
+                    RefreshMembership();
                     break;
                 case "setCategory":
                     _backend.SetGroupCategory(S("group"), S("category"), I("x"), I("y"));
@@ -1135,7 +1150,8 @@ public sealed partial class MainViewModel : ObservableObject
             // **每次编辑都重建树**：文件树要"随改随变"——红标（这次会动到哪些文件）和「（待导出）」都得立刻反映，
             // 以前只在"换图/新建页签"后重建，红标要等到下一次保存/重开才出现（用户实测到的问题）
             RebuildTree();
-            PackOpened?.Invoke();          // 重推画布数据，页面上立刻生效
+            if (type is "removeUnit" or "removeGroup" or "removeGroups" or "moveGroup" or "moveGroups" or "setAxis" or "adjustLink") CanvasChanged?.Invoke();
+            else PackOpened?.Invoke();          // 实际源变化才刷新派系与成本等外围面板。
             RefreshOpenTables();
             AutoSaveSoon();                // 开了自动保存 → 停下来就写回原包
         }
@@ -1573,6 +1589,7 @@ public sealed partial class MainViewModel : ObservableObject
             }
             if (!asUnitPack)
             {
+                RememberOpenProjectPacks();
                 _settings.LastPack = packPath;
                 _settings.Save();
             }
@@ -1644,7 +1661,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RebuildTree()
     {
-        TreeRoots.Clear();
+        var roots = new List<TreeItem>();
         // **v1.5.0：工程根 → 包 → 文件**。有工程时包根挂在工程根下面（工程信息、导入/历史版本等右键操作都在它上面）；
         // 没工程（--open-pack 之类）退回平铺的"一个 pack 一棵树"。
         var projectRoot = _project is null ? null : new TreeItem
@@ -1683,15 +1700,32 @@ public sealed partial class MainViewModel : ObservableObject
             packRoot.PackPath = session.PackPath;
             foreach (var c in packRoot.Children) TagPack(c, session.PackPath);   // 子节点也记住自己属于哪个包
             if (projectRoot is not null) projectRoot.Children.Add(packRoot);
-            else TreeRoots.Add(packRoot);
+            else roots.Add(packRoot);
             FileLog.Write($"文件树：根「{packRoot.Name}」= {files.Count} 个数据表及界面文件");
         }
         if (projectRoot is not null)
         {
             // 工程下暂时没包（或包都关了）也保留工程根：用户能看到"工程开着、还没放包"
-            TreeRoots.Add(projectRoot);
+            roots.Add(projectRoot);
             FileLog.Write($"文件树：工程「{_project!.Name}」下 {projectRoot.Children.Count} 个包");
         }
+        ReconcileTree(TreeRoots, roots);
+    }
+
+    private static void ReconcileTree(ObservableCollection<TreeItem> existing, IReadOnlyList<TreeItem> desired)
+    {
+        for (var index = 0; index < desired.Count; index++)
+        {
+            var wanted = desired[index];
+            var found = existing.Select((node, i) => (node, i)).FirstOrDefault(pair => pair.i >= index
+                && pair.node.Path == wanted.Path && pair.node.PackPath == wanted.PackPath && pair.node.Tag == wanted.Tag);
+            if (found.node is null) { existing.Insert(index, wanted); continue; }
+            if (found.i != index) existing.Move(found.i, index);
+            found.node.Name = wanted.Name;
+            found.node.IsEdited = wanted.IsEdited;
+            ReconcileTree(found.node.Children, wanted.Children);
+        }
+        while (existing.Count > desired.Count) existing.RemoveAt(existing.Count - 1);
     }
 
     // ── 自动保存（RPFM 手感：改完就落盘）──

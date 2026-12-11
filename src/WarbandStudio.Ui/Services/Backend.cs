@@ -25,6 +25,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     public IReadOnlyList<PackSession> Packs => _packs;
 
     public event Action<string, bool>? ReferencePackChanged;
+    public event Action? EditablePackChanged;
 
     /// <summary>
     /// 画布上的全部编辑（"直接改 pack"：内存里攒着，导出/另存时由 WarbandAmender 一次落表）。
@@ -76,6 +77,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             if (path is not null) { _editsByPack.Remove(path); _undoByPack.Remove(path); _redoByPack.Remove(path); }
             RefreshSourceScope();
             if (removed && session.IsUnitPack && path is not null) ReferencePackChanged?.Invoke(path, false);
+            if (removed && !session.IsUnitPack) EditablePackChanged?.Invoke();
             Log?.Invoke($"已关闭包：{session.DisplayName}");
             return Task.CompletedTask;
         }
@@ -672,8 +674,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     {
         if(fileName is not null) Edits.TabFileNames[key]=TabFileBindings.Validate(fileName);
         // 目标名按页签 key（twui 按这个名字找图）；素材库里的**文件名保持不动**（库是共享的，改名会互相覆盖）
-        var bg = bgSource;
-        var btn = btnSource;
+        var bg = string.IsNullOrWhiteSpace(bgSource) ? null : PreserveArt(EffectiveArt(bgSource) ?? throw new FileNotFoundException("找不到页签背景来源：" + bgSource));
+        var btn = string.IsNullOrWhiteSpace(btnSource) ? null : PreserveArt(EffectiveArt(btnSource) ?? throw new FileNotFoundException("找不到页签按钮来源：" + btnSource));
         Edits.NewTabs.Add((key, donor, bg, btn));
         // 游戏里页签的显示条件是"这个分类下有组"（twui 的 ContextVisibilitySetter 回调）——
         // 建完页签先自动放一个空组，免得"新建的页签在游戏里看不到"
@@ -681,32 +683,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         Edits.SetGroup(autoGroup, true);
         Edits.InfoEdits[autoGroup] = (0, 0, key);
         Log?.Invoke($"新建页签 {key}：已自动放一个空组 {autoGroup}（游戏里页签靠分类下有组才显示）");
-        // 画布预览：把"这一页签的图"抽成 <key> 的名字。
-        // 不抽的话画布会去找 background_images_<key>.png 而包里还没有 → 背景空着（以前甚至会兜底到别的图）
-        try
-        {
-            var pack = _pack?.Archive;
-            if (pack is not null)
-            {
-                var skins = Skins(pack, _pack?.PackPath);
-                var low = key.ToLowerInvariant();
-                var useDonor = string.IsNullOrWhiteSpace(donor) ? WarbandNewTab.PickDonor(pack) : donor;
-                foreach (var (kind, want) in new[] { ("background_images_", bg), ("button_upgrade_", btn) })
-                {
-                    var file = $"{kind}{low}.png";
-                    skins.DropCache(file);                          // 重建同名页签时别让旧图顶上来
-                    var src = !string.IsNullOrWhiteSpace(want)
-                        ? want!
-                        : (useDonor is null ? null : $"ui/skins/default/warband_upgrades/{kind}{useDonor.ToLowerInvariant()}.png");
-                    if (src is null) continue;
-                    var staged = File.Exists(src)
-                        ? skins.StageLocalFile(src, file)          // 素材库里的本地文件
-                        : skins.ExtractForPage(src, file);         // 包内路径（母版的图）
-                    if (staged is not null) Log?.Invoke($"页签 {key} 的画布预览：{kind}{low}.png ← {src}");
-                }
-            }
-        }
-        catch (Exception ex) { Log?.Invoke("页签图预览失败：" + ex.Message); }
+        InvalidateCanvas();
         Log?.Invoke($"新建页签：{key}（母版 {(string.IsNullOrWhiteSpace(donor) ? "自动" : donor)}）　待导出");
     }
 
@@ -1213,7 +1190,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             Log?.Invoke($"UI 素材：{a.Name} 与包里已有的 {target} **内容相同**（指纹 {fp}）→ 跳过，不重复添加。");
             return target;
         }
-        Edits.FileReplacements.Add((target, a.File));
+        Edits.FileReplacements.Add((target, PreserveArt(File.ReadAllBytes(a.File))));
         InvalidateCanvas();
         Log?.Invoke($"UI 素材：{a.Name} → {target}（自动命名带内容指纹 @{fp}；要用到页签上走「换图」，那一步才按页签 key 命名）　待导出");
         return target;
@@ -1361,27 +1338,16 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     private bool SameArt(string source, string target)
     {
-        try
-        {
-            var pack = _pack?.Archive;
-            if (pack is null) return false;
-            var t = pack.Find(target);
-            if (t is null) return false;
-            var src = pack.Find(source) ?? pack.VisibleEntries.FirstOrDefault(x =>
-                string.Equals(x.Path.Replace('/', Path.DirectorySeparatorChar),
-                              source.Replace('/', Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase));
-            byte[]? a = src is not null ? pack.ReadDecoded(src) : (File.Exists(source) ? File.ReadAllBytes(source) : null);
-            if (a is null) return false;
-            var b = pack.ReadDecoded(t);
-            return a.Length == b.Length && a.AsSpan().SequenceEqual(b);
-        }
-        catch { return false; }
+        var a = EffectiveArt(source);
+        var b = EffectiveArt(target);
+        return a is not null && b is not null && a.AsSpan().SequenceEqual(b);
     }
 
     /// <summary>文件树右键「删除」：待导出新增的 → 从替换列表里去掉；包内已有的 → 记进删除名单（导出时跳过）。</summary>
     public string RemovePackFile(string path)
     {
         if (string.IsNullOrWhiteSpace(path)) return "路径为空";
+        path = PendingFileSources.Normalize(path);
         var n = Edits.FileReplacements.RemoveAll(x => x.Target.Equals(path, StringComparison.OrdinalIgnoreCase));
         var inPack = _pack?.Archive?.Find(path) is not null;
         if (inPack && !Edits.RemoveFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
@@ -1395,21 +1361,18 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     public string RenamePackFile(string path, string newName)
     {
         if (string.IsNullOrWhiteSpace(path) || string.IsNullOrWhiteSpace(newName)) return "名字为空";
-        var name = newName.Trim().Replace(Path.DirectorySeparatorChar, '/');
+        path = PendingFileSources.Normalize(path);
+        var name = newName.Trim().Replace((char)92, '/');
+        if (name.Contains('/')) throw new ArgumentException("请输入文件名。");
         var dir = path.Contains('/') ? path[..path.LastIndexOf('/')] : "";
         var target = dir.Length > 0 ? dir + "/" + name : name;
-        foreach (var i in Enumerable.Range(0, Edits.FileReplacements.Count)
-                     .Where(i => Edits.FileReplacements[i].Target.Equals(path, StringComparison.OrdinalIgnoreCase))
-                     .Reverse().ToList())
-        {
-            var (_, src) = Edits.FileReplacements[i];
-            Edits.FileReplacements[i] = (target, src);                  // 待导出新增：直接改目标名
-        }
-        if (_pack?.Archive?.Find(path) is not null)
-        {
-            Edits.FileReplacements.Add((target, path));                    // 包内条目：新名 ← 旧条目的字节
-            if (!Edits.RemoveFiles.Contains(path, StringComparer.OrdinalIgnoreCase)) Edits.RemoveFiles.Add(path);
-        }
+        if (target.Equals(path, StringComparison.OrdinalIgnoreCase)) return "文件名未变化";
+        if (ArtTargetExists(target)) throw new InvalidOperationException("目标文件已存在：" + target);
+        var bytes = EffectiveArt(path) ?? throw new FileNotFoundException("重命名来源不存在：" + path);
+        Edits.FileReplacements.RemoveAll(x => x.Target.Equals(path, StringComparison.OrdinalIgnoreCase));
+        Edits.FileReplacements.Add((target, PreserveArt(bytes)));
+        using var original = DuplicateUpgradeArchive.OpenView(_pack!.PackPath!, Edits.TableReplacements);
+        if (original.Find(path) is not null && !Edits.RemoveFiles.Contains(path, StringComparer.OrdinalIgnoreCase)) Edits.RemoveFiles.Add(path);
         InvalidateCanvas();
         Log?.Invoke($"文件重命名：{path} → {target}　待导出");
         return $"已重命名：{Path.GetFileName(path)} → {name}（导出时生效）";
@@ -1472,8 +1435,9 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     public void SetTabArt(string category, string? bgSource, string? btnSource)
     {
         if (string.IsNullOrWhiteSpace(category)) return;
-        var bg = bgSource;
-        var btn = btnSource;
+        EnsureNativeCategories(category);
+        var bg = PreserveLocalArt(bgSource);
+        var btn = PreserveLocalArt(btnSource);
         // 目标 = **twui 里这个页签实际引用的那个文件**（页签面板背景 = twui states 下按 key 命名的状态那张图；
         // 老版本按约定名 `<前缀><key>.png` 写 → 改名后的页签根本不看这个文件，用户实测"换图没生效"）。
         var bgInner = ArtInnerOf("background_images_", category);
@@ -1531,49 +1495,33 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                     : $"换图：页签 {category} 的{label} 选的那张和页签现在用的内容一样 → 没变化，不记改动。");
                 continue;
             }
-            Edits.FileReplacements.Add((inner, src!));
-            did.Add($"{label} ← {Path.GetFileName(src!)}（写到 {name}）");
-            // **"移动"语义**（用户 2026-10-09 要的）：来源是**包内**的图、且**没有任何页签在用它**（素材/旧图）
-            // → 内容已经搬到目标上，这张来源留着就是"同内容不同名"的重复 → 顺手从包里删掉（导出时生效）。
-            // 三种情况**不删**：本地素材文件（不在包里）、来源就是目标（同路径替换）、还有页签在用（TabsUsing）。
-            // 注意 RemoveFiles 只在**写包时**跳过 → 6c 落表读来源时包里还在，多个换图共用同一来源也没问题。
-            if (!File.Exists(src!) && !src!.Equals(inner, StringComparison.OrdinalIgnoreCase))
+            var data = EffectiveArt(src!) ?? throw new InvalidDataException("换图来源不存在：" + src);
+            var prior = Edits.FileReplacements.Where(x => x.Target.Equals(inner, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Edits.FileReplacements.RemoveAll(x => x.Target.Equals(inner, StringComparison.OrdinalIgnoreCase));
+            // 撤回上一轮移动的删除意图；仍被其他目标引用的来源继续保留删除计划。
+            foreach (var previous in prior)
+                if (!Edits.FileReplacements.Any(x => x.Source.Equals(previous.Source, StringComparison.OrdinalIgnoreCase)))
+                    Edits.RemoveFiles.RemoveAll(p => p.Equals(previous.Source, StringComparison.OrdinalIgnoreCase));
+            using var original = DuplicateUpgradeArchive.OpenView(_pack!.PackPath!, Edits.TableReplacements);
+            var baseline = original.Find(inner) is { } entry ? original.ReadDecoded(entry) : null;
+            if (baseline is not null && baseline.AsSpan().SequenceEqual(data)) continue; // A→B→A：撤销替换
+            var sourcePath = src!.Replace((char)92, '/');
+            var pendingSource = Edits.FileReplacements.Any(x => x.Target.Equals(sourcePath, StringComparison.OrdinalIgnoreCase));
+            // 待导出素材移动后不再保留中间目标，目标引用不可变字节快照。
+            var replacementSource = pendingSource || File.Exists(src) ? PreserveArt(data) : sourcePath;
+            Edits.FileReplacements.Add((inner, replacementSource));
+            Edits.RemoveFiles.RemoveAll(p => p.Equals(inner, StringComparison.OrdinalIgnoreCase));
+            did.Add($"{label} ← {Path.GetFileName(src)}（写到 {name}）");
+            if (!File.Exists(src) && !sourcePath.Equals(inner, StringComparison.OrdinalIgnoreCase) && TabsUsing(sourcePath).Count == 0)
             {
-                var srcInner = src!.Replace((char)92, '/');
-                var asTarget = Edits.FileReplacements.Any(x =>
-                    x.Target.Equals(srcInner, StringComparison.OrdinalIgnoreCase)
-                    && !x.Source.Equals(srcInner, StringComparison.OrdinalIgnoreCase));
-                if (_pack?.Archive?.Find(srcInner) is not null && !asTarget && TabsUsing(srcInner).Count == 0)
-                {
-                    if (!Edits.RemoveFiles.Contains(srcInner, StringComparer.OrdinalIgnoreCase))
-                        Edits.RemoveFiles.Add(srcInner);
-                    // 它如果还是"本会话刚加进包的素材"（同路径新增那条）→ 连那条一起撤掉
-                    Edits.FileReplacements.RemoveAll(x =>
-                        x.Target.Equals(srcInner, StringComparison.OrdinalIgnoreCase)
-                        && x.Source.Equals(srcInner, StringComparison.OrdinalIgnoreCase));
-                    Log?.Invoke($"换图：来源 {Path.GetFileName(srcInner)} 没被任何页签用着 → 已顺手从包里删掉" +
-                                "（移动，不留重复）　待导出");
-                }
+                Edits.FileReplacements.RemoveAll(x => x.Target.Equals(sourcePath, StringComparison.OrdinalIgnoreCase));
+                if (original.Find(sourcePath) is not null && !Edits.RemoveFiles.Contains(sourcePath, StringComparer.OrdinalIgnoreCase))
+                    Edits.RemoveFiles.Add(sourcePath);
             }
         }
         if (renamed.Count > 0)
             Log?.Invoke($"换图：页签 {category} 的图名和页签 key 不一致（历史遗留）→ 保存时会一并改成标准命名：" +
                         string.Join("；", renamed) + "（撞名按「正名优先」让位，不覆盖别人的图）。");
-        // 画布预览：先清掉这个页签的旧缓存（否则会显示上一次/别处留下的图），再把来源图抽成**实际用的名字**
-        try
-        {
-            var skins = Skins(_pack?.Archive, _pack?.PackPath);
-            foreach (var n in new[] { bgName, btnName }) skins.DropCache(n);
-            // 来源有两种：包内路径（老用法）或**本地素材文件**（素材库那份）——预览都要出得来。
-            // 包内来源必须走 StageFromPack：把来源键记成 `local:pack:<目标>`，不然重推画布时
-            // Prepare 会拿包里还没导出的旧图把这份预览顶掉（用户实测："换图后画布背景没变化"）。
-            string? Stage(string srcPath, string cacheName, string targetInner) =>
-                File.Exists(srcPath) ? skins.StageLocalFile(srcPath, cacheName)
-                                     : skins.StageFromPack(srcPath, targetInner, cacheName);
-            if (!string.IsNullOrWhiteSpace(bg)) Stage(bg!, bgName, bgInner);
-            if (!string.IsNullOrWhiteSpace(btn)) Stage(btn!, btnName, btnInner);
-        }
-        catch (Exception ex) { Log?.Invoke("换图预览失败：" + ex.Message); }
         InvalidateCanvas();
         // **可见提示**（用户报过"换了图上方一点动静都没有"）：改了哪几张、写到哪个文件、要保存才生效
         if (did.Count > 0)
@@ -2077,6 +2025,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             ? $"已加载兵种包 {Path.GetFileName(packPath)}：{session.Files.Count} 个文件（参考用：图标/中文名/兵种库；不占画布）"
             : $"已打开 {Path.GetFileName(packPath)}：{session.Files.Count} 个文件（原生 {sw.ElapsedMilliseconds} ms）");
         if (asUnitPack) ReferencePackChanged?.Invoke(full, true);
+        else EditablePackChanged?.Invoke();
         return Task.FromResult(session);
         }
     }
@@ -2126,6 +2075,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         // 旧实例，换图抽图就会 "Cannot access a closed file"（表现为"当前是空的 / 预览点不出来"）。
         if (!_skins.TryGetValue(tag, out var sa) || !ReferenceEquals(sa.Pack, pack))
             _skins[tag] = sa = new SkinAssets(pack, settings.GameDir, line => Log?.Invoke(line), tag);
+        SynchronizePendingArt(sa);
         return sa;
     }
 
@@ -2211,25 +2161,13 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
 
     /// <summary>
     /// 把"待导出"里 warband_upgrades 的图替换重新暂存到皮肤缓存 —— 撤销/重做后画布要跟着变。
-    /// 先 DropStaged 清掉已撤掉的那些（否则画布还挂着旧图），再按当前的 FileReplacements 重新抽一遍。
+    /// 声明式对齐 NewTabs / FileReplacements，只清理已撤销的槽位。
     /// </summary>
     private void RestagePendingArt()
     {
-        try
-        {
-            var skins = Skins(_pack?.Archive, _pack?.PackPath);
-            skins.DropStaged();
-            foreach (var (target, source) in Edits.FileReplacements)
-            {
-                if (!target.StartsWith("ui/skins/default/warband_upgrades/", StringComparison.OrdinalIgnoreCase)) continue;
-                var name = Path.GetFileName(target);
-                skins.DropCache(name);
-                if (File.Exists(source)) skins.StageLocalFile(source, name);
-                else skins.ExtractForPage(source, name);
-            }
-        }
-        catch { }
-    }    /// <summary>有编辑/换包时让画布缓存失效。</summary>
+        _ = Skins(_pack?.Archive, _pack?.PackPath);
+    }
+    /// <summary>有编辑/换包时让画布缓存失效。</summary>
     public void InvalidateCanvas()
     {
         lock (StateSync)
@@ -2242,9 +2180,15 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat([_pack]));
         }
         _rev++;
-        _factionCache = null;
+        var factionStamp = (_pack?.PackPath ?? "") + "|" + (_pack?.Archive is { } archive ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(archive) : 0)
+            + System.Text.Json.JsonSerializer.Serialize(new { Edits.AddUnitGroup, Edits.RemoveUnitGroup, Edits.AddExclusive, Edits.RemoveExclusive, Edits.FileReplacements });
+        if (_factionEditStamp != factionStamp)
+        {
+            _factionCache = null;
+            _referenceFactionCache = null;
+            _factionEditStamp = factionStamp;
+        }
         _canvasCache = null;
-        _referenceFactionCache = null;
         _canvasCacheKey = null;
         }
     }
@@ -2432,7 +2376,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             }
         }
 
-        PrepareIcons(pack);
+        PrepareIcons(session.Archive!);
 
         // —— 连线（游戏里真实显示的箭头）：unit_upgrade_group_ui_links_tables ——
         // 数据链结论（C1，用户拍板）：**画线读这张表**；能不能升级读 unit_upgrade_to_unit_groups_tables（不画线）。
@@ -2936,7 +2880,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         var pageFactions = new System.Text.Json.Nodes.JsonObject();
         foreach (var kv in pageFacSet) pageFactions[kv.Key] = ToJsonArray(kv.Value);
 
-        var skins = Skins(pack, session.PackPath);
+        // Canvas 的临时叠加视图只用于读图谱；图片解析器必须绑定仍存活的会话归档。
+        var skins = Skins(session.Archive, session.PackPath);
         // 页签的图**按 twui 里实际引用的文件名**抽（改名会带 _N、老遗留可能不是 key）——
         // 按约定名抽的话，改名过的页签画布上显示的是另一个文件的内容（用户实测"工坊显示的不是我要的图"）
         var pageArt = pages.Select(p => p!.GetValue<string>())
@@ -3001,7 +2946,9 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                 art.Add(new System.Text.Json.Nodes.JsonObject
                 {
                     ["kind"] = ak, ["name"] = an, ["file"] = ap,
-                    ["url"] = skins.ExtractForPage(ap, "art_" + an) ?? "", ["pending"] = false,
+                    ["url"] = Edits.FileReplacements.Any(x => x.Target.Equals(ap, StringComparison.OrdinalIgnoreCase))
+                        ? skins.StageBytes(EffectiveArt(ap)!, "art_" + an) : skins.ExtractForPage(ap, "art_" + an) ?? "",
+                    ["pending"] = Edits.FileReplacements.Any(x => x.Target.Equals(ap, StringComparison.OrdinalIgnoreCase)),
                     // 后台标记：现在是谁在用这张图（换图后旧标记会自动撤销；见 ArtSuppliers）
                     ["usedBy"] = (ak == "btn" ? supBtn : supBg).TryGetValue(ap, out var users) ? string.Join("、", users) : "",
                 });
@@ -3016,9 +2963,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                 if (ak.Length == 0) continue;
                 art.Add(new System.Text.Json.Nodes.JsonObject
                 {
-                    ["kind"] = ak, ["name"] = an, ["file"] = source,      // 来源（本地文件或包内路径）
-                    ["url"] = (File.Exists(source) ? skins.StageLocalFile(source, "art_" + an)
-                                                   : skins.ExtractForPage(source, "art_" + an)) ?? "",
+                    ["kind"] = ak, ["name"] = an, ["file"] = target,
+                    ["url"] = skins.StageBytes(EffectiveArt(target)!, "art_" + an),
                     ["pending"] = true,
                 });
             }
@@ -3506,7 +3452,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>当前画布上已经有的兵（兵种库里要把它们变灰，避免同一个兵重复进树）。</summary>
     public HashSet<string> CanvasUnits()
     {
-        var set = new HashSet<string>(Edits.TableReplacements.Keys, StringComparer.OrdinalIgnoreCase);
+        var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             if (_pack?.Archive is null) return set;
@@ -3521,10 +3467,10 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                         var u = r[ju].ToTsv(); var g = r[jg].ToTsv();
                         if (u.Length == 0 || g.Length == 0) continue;
                         if (Edits.RemoveGroup.Contains(g, StringComparer.OrdinalIgnoreCase)) continue;
-                        set.Add(u);
+                        if (!Edits.RemoveJunction.Any(item => item.Unit.Equals(u, StringComparison.OrdinalIgnoreCase)
+                            && item.Group.Equals(g, StringComparison.OrdinalIgnoreCase))) set.Add(u);
                     }
             }
-            foreach (var (u, g) in Edits.RemoveJunction) set.Remove(u);          // 画布上删掉的
             foreach (var (u, g) in Edits.AddJunction) set.Add(u);               // 画布上加进去的
         }
         catch (Exception ex) { Log?.Invoke("画布兵种集合跳过：" + ex.Message); }
@@ -3574,6 +3520,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     private sealed record FactionLibrary(List<FactionUnits> Factions, List<string> All,
         List<string> Unassigned, Dictionary<string, string> LandByUnit);
     private FactionLibrary? _factionCache;
+    private string? _factionEditStamp;
     private FactionLibrary? _referenceFactionCache;
 
     /// <summary>派系 → 军事组 的分类结果（通用/专属 + 该种族的通用组），以及种族 → 该种族的全部军事组。</summary>

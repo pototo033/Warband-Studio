@@ -2,22 +2,20 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:sys="clr-namespace:System;assembly=mscorlib">
     <!--
-        控件模板 —— 按派大星国区版《UI 规范》的行为与尺寸复刻：
-          · 控件高度 26 DIP、圆角 4、边框 1 DIP（BorderStrong）
-          · 悬停只改背景/边框/图标色，不放大；按下有轻微位移反馈
-          · 树/列表行高 24 DIP，选中用 AccentSoft 背景
-        这些是隐式样式（TargetType 无 x:Key），所以界面上已有控件自动套用。
+        WarbandStudio 现代深色控件模板库：
+          · 统一 6 DIP 控件圆角、柔和悬停/焦点光晕、自定义深色 CheckBox/RadioButton
+          · 保留 ComboBox PART_EditableTextBox / Toggle / PART_Popup 等自检与测试必需模板部件名
     -->
 
-    <!-- ══ 按钮 ══════════════════════════════════════════════ -->
+    <!-- ══ 按钮家族 ═══════════════════════════════════════════ -->
     <Style TargetType="Button">
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="Background" Value="{DynamicResource AeBrush.Surface3}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.BorderStrong}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="10,3" />
+        <Setter Property="Padding" Value="10,4" />
         <Setter Property="MinHeight" Value="26" />
         <Setter Property="HorizontalContentAlignment" Value="Center" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -32,23 +30,25 @@
                             CornerRadius="{StaticResource AeRadius.Control}"
                             SnapsToDevicePixels="True">
                         <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           RecognizesAccessKey="True" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfaceHover}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.AccentBorder}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.BorderStrong}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfacePressed}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextMuted}" />
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.6" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.52" />
                             <Setter Property="Cursor" Value="Arrow" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -57,7 +57,7 @@
         </Setter>
     </Style>
 
-    <!-- 主操作按钮（强调色） -->
+    <!-- 主操作按钮（冰蓝高强调） -->
     <Style x:Key="AeButton.Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{DynamicResource AeBrush.Accent}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.OnAccent}" />
@@ -68,19 +68,131 @@
                 <ControlTemplate TargetType="Button">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
-                            CornerRadius="{StaticResource AeRadius.Control}">
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
                         <ContentPresenter Margin="{TemplateBinding Padding}"
-                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.AccentHover}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.AccentHover}" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.AccentPressed}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.5" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 暖金点缀按钮（教程 / 帮助 / 特色功能） -->
+    <Style x:Key="AeButton.Gold" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="{DynamicResource AeBrush.GoldSoft}" />
+        <Setter Property="Foreground" Value="{DynamicResource AeBrush.Gold}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.GoldBorder}" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#382F1D" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Gold}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.GoldHover}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#211C12" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.48" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 危险操作按钮（删除等） -->
+    <Style x:Key="AeButton.Danger" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="{DynamicResource AeBrush.DangerSoft}" />
+        <Setter Property="Foreground" Value="{DynamicResource AeBrush.Danger}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.DangerBorder}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#462229" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Danger}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="#2A1418" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- 幽灵轻量按钮（顶栏次要操作 / 页签关闭 / 面板问号） -->
+    <Style x:Key="AeButton.Ghost" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextSecondary}" />
+        <Setter Property="Padding" Value="8,3" />
+        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter Margin="{TemplateBinding Padding}"
+                                          HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface3}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfaceHover}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextMuted}" />
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.45" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -93,26 +205,35 @@
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
-        <Setter Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
+        <Setter Property="Background" Value="{DynamicResource AeBrush.Canvas}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.BorderStrong}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="6,3" />
-        <Setter Property="MinHeight" Value="26" />
-        <Setter Property="CaretBrush" Value="{DynamicResource AeBrush.TextPrimary}" />
+        <Setter Property="Padding" Value="8,4" />
+        <Setter Property="MinHeight" Value="28" />
+        <Setter Property="CaretBrush" Value="{DynamicResource AeBrush.Accent}" />
         <Setter Property="SelectionBrush" Value="{DynamicResource AeBrush.AccentSoft}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TextBox">
                     <Border x:Name="Bd" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{StaticResource AeRadius.Control}">
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
-                                      VerticalAlignment="Center" />
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#50627B" />
+                        </Trigger>
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Bd" Property="Background" Value="#12161C" />
+                        </Trigger>
+                        <Trigger Property="IsReadOnly" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface1}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -126,19 +247,24 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="Bd" Background="{DynamicResource AeBrush.Surface2}"
+                    <Border x:Name="Bd" Background="{DynamicResource AeBrush.Canvas}"
                             BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1"
-                            CornerRadius="{StaticResource AeRadius.Control}">
+                            CornerRadius="{StaticResource AeRadius.Control}"
+                            SnapsToDevicePixels="True">
                         <Path x:Name="Arrow" Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource AeBrush.TextSecondary}"
-                              StrokeThickness="1.4" HorizontalAlignment="Right" VerticalAlignment="Center"
-                              Margin="0,0,8,0" />
+                              StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                              Margin="0,0,9,0" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfaceHover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="#50627B" />
+                            <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource AeBrush.TextPrimary}" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Arrow" Property="Stroke" Value="{DynamicResource AeBrush.Accent}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -150,12 +276,12 @@
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
-        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="Padding" Value="8,5" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBoxItem">
                     <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}"
-                            CornerRadius="{StaticResource AeRadius.Compact}">
+                            Margin="2,1" CornerRadius="{StaticResource AeRadius.Compact}">
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -166,7 +292,6 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.AccentSoft}" />
                             <Setter Property="Foreground" Value="{DynamicResource AeBrush.Accent}" />
                         </Trigger>
-                        <!-- 失焦/右键菜单关掉之后，选中行**不能**退回系统白底（否则白底黑字看不清） -->
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsSelected" Value="True" />
@@ -188,26 +313,23 @@
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
-        <Setter Property="MinHeight" Value="26" />
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="SnapsToDevicePixels" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ComboBox">
                     <Grid>
-                        <!-- ClickMode=Press 是 WPF 标准做法：默认 Release 时 ComboBox 会先吞掉鼠标事件，
-                             手写模板里的箭头就点不开下拉（实测） -->
+                        <!-- 保留 Toggle / PART_EditableTextBox / PART_Popup 命名以兼容自检与测试 -->
                         <ToggleButton x:Name="Toggle" Style="{StaticResource AeComboToggle}" Focusable="False"
                                       ClickMode="Press"
                                       IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" />
-                        <ContentPresenter x:Name="Content" Margin="8,0,26,0" VerticalAlignment="Center"
+                        <ContentPresenter x:Name="Content" Margin="9,0,28,0" VerticalAlignment="Center"
                                           Content="{TemplateBinding SelectionBoxItem}"
                                           ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
-                        <!-- 可编辑下拉（IsEditable=True，成本工坊在用）：WPF 按**名字**找这个输入框来接 Text/SelectedItem，
-                             模板里没有它的话，IsEditable 的下拉既打不了字也拿不到输入焦点（实测"没法打字"） -->
-                        <TextBox x:Name="PART_EditableTextBox" Margin="8,0,26,0" VerticalAlignment="Center"
-                                 Background="Transparent" BorderThickness="0" Padding="0"
+                        <TextBox x:Name="PART_EditableTextBox" Margin="8,0,28,0" VerticalAlignment="Center"
+                                 Background="Transparent" BorderThickness="0" Padding="0" MinHeight="20"
                                  Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                 CaretBrush="{DynamicResource AeBrush.TextPrimary}"
+                                 CaretBrush="{DynamicResource AeBrush.Accent}"
                                  Visibility="Hidden" />
                         <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom"
                                PlacementTarget="{Binding ElementName=Toggle}"
@@ -215,8 +337,11 @@
                                PopupAnimation="Fade" Focusable="False">
                             <Border Background="{DynamicResource AeBrush.Surface2}"
                                     BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1"
-                                    CornerRadius="{StaticResource AeRadius.Overlay}" Margin="0,2,0,0"
-                                    MinWidth="{TemplateBinding ActualWidth}" MaxHeight="260">
+                                    CornerRadius="{StaticResource AeRadius.Surface}" Margin="0,4,0,0" Padding="2"
+                                    MinWidth="{TemplateBinding ActualWidth}" MaxHeight="280">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.45" Color="#000000" />
+                                </Border.Effect>
                                 <ScrollViewer>
                                     <ItemsPresenter />
                                 </ScrollViewer>
@@ -237,18 +362,84 @@
         </Setter>
     </Style>
 
-    <!-- ══ 复选 / 单选 ═══════════════════════════════════════ -->
+    <!-- ══ 自定义深色复选框 / 单选框 ═════════════════════════ -->
     <Style TargetType="CheckBox">
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
+                        <Border x:Name="Box" Width="15" Height="15" CornerRadius="3.5"
+                                Background="{DynamicResource AeBrush.Canvas}"
+                                BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1.2"
+                                VerticalAlignment="Center">
+                            <Path x:Name="Mark" Data="M 2.5 7 L 5.5 10 L 11.5 3.5"
+                                  Stroke="{DynamicResource AeBrush.OnAccent}" StrokeThickness="1.8"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                  Visibility="Collapsed" />
+                        </Border>
+                        <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Mark" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
+
     <Style TargetType="RadioButton">
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
-        <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+        <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextSecondary}" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Background="Transparent">
+                        <Border x:Name="Outer" Width="15" Height="15" CornerRadius="8"
+                                Background="{DynamicResource AeBrush.Canvas}"
+                                BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1.2"
+                                VerticalAlignment="Center">
+                            <Ellipse x:Name="Dot" Width="7" Height="7" Fill="{DynamicResource AeBrush.Accent}"
+                                     Visibility="Collapsed" />
+                        </Border>
+                        <ContentPresenter Margin="6,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Dot" Property="Visibility" Value="Visible" />
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                            <Setter Property="Cursor" Value="Arrow" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- ══ 列表 ══════════════════════════════════════════════ -->
@@ -258,17 +449,17 @@
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
-        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontSize" Value="11.5" />
     </Style>
     <Style TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
-        <Setter Property="Padding" Value="6,2" />
+        <Setter Property="Padding" Value="6,3" />
         <Setter Property="MinHeight" Value="24" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}"
-                            CornerRadius="{StaticResource AeRadius.Compact}">
+                            Margin="1" CornerRadius="{StaticResource AeRadius.Compact}">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
@@ -301,7 +492,8 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
                     <Path x:Name="Chevron" Data="M 0 0 L 4 4 L 0 8" Stroke="{DynamicResource AeBrush.TextMuted}"
-                          StrokeThickness="1.4" HorizontalAlignment="Center" VerticalAlignment="Center"
+                          StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"
                           RenderTransformOrigin="0.5,0.5">
                         <Path.RenderTransform>
                             <RotateTransform Angle="0" />
@@ -314,9 +506,10 @@
                                     <RotateTransform Angle="90" />
                                 </Setter.Value>
                             </Setter>
+                            <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource AeBrush.TextSecondary}" />
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource AeBrush.TextPrimary}" />
+                            <Setter TargetName="Chevron" Property="Stroke" Value="{DynamicResource AeBrush.Accent}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -326,7 +519,8 @@
 
     <Style TargetType="TreeViewItem">
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
-        <Setter Property="MinHeight" Value="24" />
+        <Setter Property="MinHeight" Value="25" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TreeViewItem">
@@ -336,17 +530,17 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <Border x:Name="Bd" Grid.Row="0" Background="{TemplateBinding Background}"
-                                CornerRadius="{StaticResource AeRadius.Compact}" MinHeight="24">
+                                CornerRadius="{StaticResource AeRadius.Compact}" MinHeight="25" Margin="2,0.5">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="16" />
+                                    <ColumnDefinition Width="18" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <ToggleButton x:Name="Expander" Grid.Column="0"
                                               Style="{StaticResource AeTreeExpander}"
                                               IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
                                 <ContentPresenter x:Name="PART_Header" Grid.Column="1"
-                                                  ContentSource="Header" VerticalAlignment="Center" />
+                                                  ContentSource="Header" VerticalAlignment="Center" Margin="0,0,6,0" />
                             </Grid>
                         </Border>
                         <ItemsPresenter x:Name="ItemsHost" Grid.Row="1" Margin="14,0,0,0" />
@@ -370,32 +564,57 @@
         </Setter>
     </Style>
 
-    <!-- ══ 页签 ══════════════════════════════════════════════ -->
+    <!-- ══ 页签（TabControl / TabItem） ═══════════════════════ -->
     <Style TargetType="TabControl">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="VerticalContentAlignment" Value="Stretch" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="TabControl">
+                    <Grid KeyboardNavigation.TabNavigation="Local">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Border Grid.Row="0" Background="{DynamicResource AeBrush.Surface2}"
+                                BorderBrush="{DynamicResource AeBrush.Border}" BorderThickness="0,0,0,1">
+                            <TabPanel x:Name="HeaderPanel" IsItemsHost="True" Margin="4,0,4,0" />
+                        </Border>
+                        <Border Grid.Row="1" Background="{TemplateBinding Background}">
+                            <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
     <Style TargetType="TabItem">
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextSecondary}" />
-        <Setter Property="Padding" Value="10,3" />
+        <Setter Property="Padding" Value="12,5" />
+        <Setter Property="Cursor" Value="Hand" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
                     <Border x:Name="Bd" Background="Transparent" Padding="{TemplateBinding Padding}"
-                            BorderBrush="Transparent" BorderThickness="0,0,0,2" MinHeight="26">
+                            BorderBrush="Transparent" BorderThickness="0,0,0,2" MinHeight="28" Margin="0,0,2,0">
                         <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfaceHover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface3}" />
                             <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AeBrush.Accent}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.Surface1}" />
                             <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -403,12 +622,13 @@
         </Setter>
     </Style>
 
-    <!-- ══ 菜单 ══════════════════════════════════════════════ -->
+    <!-- ══ 菜单 & 右键菜单 ═══════════════════════════════════ -->
     <Style TargetType="Menu">
         <Setter Property="Background" Value="{DynamicResource AeBrush.Surface1}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
         <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="6,2" />
     </Style>
     <Style TargetType="MenuItem">
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
@@ -419,17 +639,18 @@
                 <ControlTemplate TargetType="MenuItem">
                     <Grid>
                         <Border x:Name="Bd" Background="Transparent" CornerRadius="{StaticResource AeRadius.Compact}"
-                                Padding="10,4">
+                                Padding="10,5" Margin="1">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <ContentPresenter Grid.Column="0" ContentSource="Header" VerticalAlignment="Center" />
+                                <ContentPresenter Grid.Column="0" ContentSource="Header" VerticalAlignment="Center"
+                                                  RecognizesAccessKey="True" />
                                 <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}"
                                            Foreground="{DynamicResource AeBrush.TextMuted}" FontSize="11"
-                                           Margin="18,0,0,0" VerticalAlignment="Center" />
+                                           Margin="20,0,0,0" VerticalAlignment="Center" />
                                 <Path x:Name="Chevron" Grid.Column="2" Data="M 0 0 L 4 4 L 0 8"
                                       Stroke="{DynamicResource AeBrush.TextMuted}" StrokeThickness="1.3"
                                       Margin="10,0,0,0" VerticalAlignment="Center" Visibility="Collapsed" />
@@ -440,7 +661,10 @@
                                Placement="Bottom" PopupAnimation="Fade">
                             <Border Background="{DynamicResource AeBrush.Surface2}"
                                     BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1"
-                                    CornerRadius="{StaticResource AeRadius.Overlay}" Padding="3" MinWidth="180">
+                                    CornerRadius="{StaticResource AeRadius.Surface}" Padding="4" MinWidth="200">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="18" ShadowDepth="5" Direction="270" Opacity="0.5" Color="#000000" />
+                                </Border.Effect>
                                 <ItemsPresenter />
                             </Border>
                         </Popup>
@@ -451,7 +675,8 @@
                             <Setter TargetName="PART_Popup" Property="Placement" Value="Right" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.SurfaceHover}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource AeBrush.AccentSoft}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextMuted}" />
@@ -461,10 +686,28 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style TargetType="ContextMenu">
+        <Setter Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
+        <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.BorderStrong}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="1" CornerRadius="{StaticResource AeRadius.Surface}" Padding="4">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="16" ShadowDepth="4" Direction="270" Opacity="0.48" Color="#000000" />
+                        </Border.Effect>
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
     <Style TargetType="Separator">
         <Setter Property="Background" Value="{DynamicResource AeBrush.Border}" />
         <Setter Property="Height" Value="1" />
-        <Setter Property="Margin" Value="6,3" />
+        <Setter Property="Margin" Value="6,4" />
     </Style>
 
     <!-- ══ 表格（DataGrid）════════════════════════════════════ -->
@@ -472,15 +715,15 @@
         <Setter Property="Background" Value="{DynamicResource AeBrush.Canvas}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
-        <Setter Property="RowHeight" Value="22" />
-        <Setter Property="FontSize" Value="11" />
+        <Setter Property="RowHeight" Value="24" />
+        <Setter Property="FontSize" Value="11.5" />
     </Style>
     <Style TargetType="DataGridColumnHeader">
         <Setter Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
         <Setter Property="BorderThickness" Value="0,0,1,1" />
-        <Setter Property="Padding" Value="6,3" />
+        <Setter Property="Padding" Value="8,5" />
         <Setter Property="FontSize" Value="11" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -496,7 +739,7 @@
     <Style TargetType="DataGridCell">
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.Border}" />
-        <Setter Property="Padding" Value="4,1" />
+        <Setter Property="Padding" Value="6,2" />
         <Style.Triggers>
             <Trigger Property="IsSelected" Value="True">
                 <Setter Property="Background" Value="{DynamicResource AeBrush.AccentSoft}" />
@@ -505,13 +748,21 @@
         </Style.Triggers>
     </Style>
 
-    <!-- ══ 滚动条（紧凑）══════════════════════════════════════ -->
+    <!-- ══ 细雅滚动条 ════════════════════════════════════════ -->
     <Style x:Key="AeScrollThumb" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Border Background="{DynamicResource AeBrush.Surface3}"
-                            CornerRadius="{StaticResource AeRadius.Compact}" Margin="2" />
+                    <Border x:Name="Tb" Background="#364253"
+                            CornerRadius="3" Margin="2" />
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Tb" Property="Background" Value="#50627B" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Tb" Property="Background" Value="{DynamicResource AeBrush.Accent}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -529,7 +780,7 @@
 
     <Style TargetType="ScrollBar">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="Width" Value="10" />
+        <Setter Property="Width" Value="9" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
@@ -548,7 +799,7 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="Orientation" Value="Horizontal">
-                            <Setter Property="Height" Value="10" />
+                            <Setter Property="Height" Value="9" />
                             <Setter Property="Width" Value="Auto" />
                             <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
                         </Trigger>
@@ -558,24 +809,43 @@
         </Setter>
     </Style>
 
-    <!-- ══ 进度条 / 分隔条 / 提示 ═════════════════════════════ -->
+    <!-- ══ 进度条 / 分隔条 / 悬浮提示 ═════════════════════════ -->
     <Style TargetType="ProgressBar">
-        <Setter Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
+        <Setter Property="Background" Value="{DynamicResource AeBrush.Surface3}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.Accent}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Height" Value="4" />
     </Style>
     <Style TargetType="GridSplitter">
-        <Setter Property="Background" Value="{DynamicResource AeBrush.Border}" />
+        <Setter Property="Background" Value="Transparent" />
         <Setter Property="ShowsPreview" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="GridSplitter">
+                    <Border x:Name="Sp" Background="Transparent">
+                        <Border x:Name="Line" Background="{DynamicResource AeBrush.BorderSubtle}"
+                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="2" CornerRadius="1" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource AeBrush.Accent}" />
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource AeBrush.Gold}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
     <Style TargetType="ToolTip">
         <Setter Property="Background" Value="{DynamicResource AeBrush.Surface2}" />
         <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextPrimary}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AeBrush.BorderStrong}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="Padding" Value="8,4" />
-        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="10,6" />
+        <Setter Property="FontSize" Value="11.5" />
         <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
+        <Setter Property="MaxWidth" Value="360" />
     </Style>
 </ResourceDictionary>

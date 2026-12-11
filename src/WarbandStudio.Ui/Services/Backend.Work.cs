@@ -25,6 +25,7 @@ public sealed partial class Backend
     }
     private void RefreshSourceScope()
     {
+        _factionCache = null; _referenceFactionCache = null; _factionEditStamp = null;
         Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat(_pack is null ? [] : [_pack]));
         _icons?.InvalidateSources();
         _landUnitByUnit = null;

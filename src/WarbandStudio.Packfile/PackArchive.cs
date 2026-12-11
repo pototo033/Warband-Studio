@@ -31,7 +31,7 @@ public sealed class PackArchive : IDisposable
                                       IEnumerable<string>? removed = null)
     {
         var archive = Open(path);
-        var drops = new HashSet<string>(removed ?? [], StringComparer.OrdinalIgnoreCase);
+        var drops = new HashSet<string>((removed ?? []).Select(p => p.Replace('\\', '/')), StringComparer.OrdinalIgnoreCase);
         var data = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         foreach (var (key, value) in replacements) data[key.Replace('\\', '/')] = value;
         archive._overlay = data;

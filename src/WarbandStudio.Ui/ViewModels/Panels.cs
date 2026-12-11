@@ -43,7 +43,7 @@ public sealed class FactionNode
 }
 
 /// <summary>兵种库里的一张牌：Url 给画布用（http://icons.local/…），Icon 给 WPF 用（本地文件路径）。</summary>
-public sealed class UnitCard(string key, string? url, string? iconFile, string? name = null, bool inTree = false)
+public sealed class UnitCard(string key, string? url, string? iconFile, string? name = null, bool inTree = false) : ObservableObject
 {
     public string Key { get; } = key;
     public string? Url { get; } = url;
@@ -53,7 +53,8 @@ public sealed class UnitCard(string key, string? url, string? iconFile, string? 
     public string Name { get; } = string.IsNullOrWhiteSpace(name) ? key : name!;
 
     /// <summary>已经在画布上了（兵种库里显示成灰的，避免重复入树）。</summary>
-    public bool InTree { get; } = inTree;
+    private bool _inTree = inTree;
+    public bool InTree { get => _inTree; internal set => Set(ref _inTree, value); }
 
     public override string ToString() => Name;      // 无头验证读这个
 }

@@ -17,6 +17,8 @@ public partial class WarbandCanvas : UserControl
     public event Action<string>? EditRequested;
 
     private bool _ready;
+    private bool _initializing;
+    private bool _rendering;
     private string? _pendingJson;
 
     public WarbandCanvas()
@@ -47,12 +49,20 @@ public partial class WarbandCanvas : UserControl
 
     private async Task InitAsync()
     {
-        if (_ready) return;
+        if (_ready || _initializing) return;
+        _initializing = true;
         try
         {
             var environment=await CoreWebView2Environment.CreateAsync(userDataFolder:Services.DerivedCache.Root("webview"));
             Services.FileLog.Write("画布缓存环境："+environment.UserDataFolder);
             await View.EnsureCoreWebView2Async(environment);
+            View.CoreWebView2.NavigationStarting += (_, _) => _ready = false;
+            View.CoreWebView2.NavigationCompleted += (_, navigation) =>
+            {
+                _ready = navigation.IsSuccess;
+                if (!_ready) Services.FileLog.Write("画布导航失败：" + navigation.WebErrorStatus);
+                else { Services.FileLog.Write("画布导航完成，开始提交最新数据"); FlushRender(); }
+            };
             // 卡图站点 != 素材目录：解析出来的图（包内 / 游戏 / 随附素材）都会抽到缓存目录，
             // 页面统一用 http://icons.local/<兵>.png 取（以前映射到素材目录，游戏里抽出来的图全是 404）
             var iconsDir = IconCacheDir();
@@ -97,11 +107,10 @@ public partial class WarbandCanvas : UserControl
             View.CoreWebView2.SetVirtualHostNameToFolderMapping(
                 "canvas.local", Path.GetDirectoryName(html)!, CoreWebView2HostResourceAccessKind.Allow);
             View.Source = new Uri("http://canvas.local/" + Path.GetFileName(html));
-            _ready = true;
-            if (_pendingJson is not null) { var j = _pendingJson; _pendingJson = null; Render(j); }
         }
         catch (Exception e)
         {
+            _initializing = false;
             Services.FileLog.Write("画布初始化失败", e);
         }
     }
@@ -109,12 +118,30 @@ public partial class WarbandCanvas : UserControl
     /// <summary>把数据推给画布页面（键：groups[{x,y,category,units[]}], icons{unit→url}, pages[]）。</summary>
     public void Render(string json)
     {
-        if (!_ready) { _pendingJson = json; return; }
-        _ = Dispatcher.InvokeAsync(async () =>
+        _pendingJson = json;
+        FlushRender();
+    }
+
+    private async void FlushRender()
+    {
+        if (!_ready || _rendering) return;
+        _rendering = true;
+        try
         {
-            try { await View.ExecuteScriptAsync("renderWarband(" + json + ")"); }
-            catch (Exception e) { Services.FileLog.Write("画布渲染失败", e); }
-        });
+            while (_ready && _pendingJson is { } json)
+            {
+                _pendingJson = null;
+                var result = await View.ExecuteScriptAsync("typeof renderWarband === 'function' && (renderWarband(" + json + "), true)");
+                if (result != "true")
+                {
+                    _pendingJson ??= json;
+                    Services.FileLog.Write("画布渲染未提交：文档尚未提供 renderWarband");
+                    break;
+                }
+            }
+        }
+        catch (Exception e) { Services.FileLog.Write("画布渲染失败", e); }
+        finally { _rendering = false; }
     }
 
     /// <summary>卡图缓存目录（解析出来的兵牌都抽到这里；页面用 icons.local 取）。</summary>
