@@ -13,7 +13,7 @@ public sealed partial class Backend
         TabFileNaming.Junc, TabFileNaming.Links, TabFileNaming.Routes, TabFileNaming.Cats, CopyTech, CopyBuildings,
         "effect_bonus_value_unit_upgrade_to_unit_group_junctions_tables", "campaign_bonus_value_ids_unit_upgrade_to_unit_groups_tables"];
     private sealed record NativeWarbandData(string Stamp, Dictionary<string, byte[]> Files,
-        Dictionary<string, string> Groups, HashSet<string> Categories, DbTable? Costs);
+        Dictionary<string, string> Groups, HashSet<string> Categories, DbTable? Costs,Dictionary<string,DbTable>? Tables=null);
     private sealed record NativeWarbandPlan(Dictionary<string, byte[]> Overlay, HashSet<string> Categories);
     private NativeWarbandData? _nativeWarband;
 
@@ -23,6 +23,18 @@ public sealed partial class Backend
         var file = new FileInfo(path);
         var stamp = file.FullName + "|" + file.Length + "|" + file.LastWriteTimeUtc.Ticks;
         if (_nativeWarband?.Stamp == stamp) return _nativeWarband;
+        if(_catalogSnapshot is { } cached)
+        {
+            // 新旧缓存顶层均包含预解码的原版表。按完整来源路径隔离同名 MOD 表。
+            var tables=cached.DecodedTables.Where(t=>t.Pack.Equals(path,StringComparison.OrdinalIgnoreCase))
+                .DistinctBy(t=>t.Path,StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(t=>t.Path,t=>t.Restore(GetSchema()),StringComparer.OrdinalIgnoreCase);
+            var cachedGroups=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
+            foreach(var t in tables.Values.Where(t=>t.TableName==TabFileNaming.Infos))foreach(var row in t.RawRows)
+                cachedGroups[PageCell(t,row,"unit_upgrade_group")]=PageCell(t,row,"category");
+            return _nativeWarband=new(stamp,tables.Where(t=>NativeWarbandTables.Contains(t.Value.TableName)).ToDictionary(t=>t.Key,t=>DbEncoder.Encode(t.Value),StringComparer.OrdinalIgnoreCase),
+                cachedGroups,cachedGroups.Values.ToHashSet(StringComparer.OrdinalIgnoreCase),tables.Values.Where(t=>t.TableName=="resource_costs_tables").Aggregate((DbTable?)null,TableFiles.Merge),tables);
+        }
         using var source = PackArchive.Open(path);
         var schema = GetSchema();
         var files = source.VisibleEntries.Where(e => NativeWarbandTables.Contains(PackSession.TableNameOf(e.Path)) && e.Path.StartsWith("db/"))
@@ -42,6 +54,7 @@ public sealed partial class Backend
     private NativeWarbandPlan NativePlan(PackArchive source, NativeWarbandData data)
     {
         var schema = GetSchema();
+        DbTable FromBase(string path,byte[] bytes,string table)=>data.Tables?.GetValueOrDefault(path)??DbTable.Decode(bytes,table,schema);
         var inherited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var materialized = source.Find(NativeWarbandMetadata) is not null;
         if (source.Find(NativeWarbandMetadata) is { } metadata)
@@ -76,7 +89,7 @@ public sealed partial class Backend
         foreach (var (path, bytes) in data.Files.Where(file => PackSession.TableNameOf(file.Key) == TabFileNaming.Infos))
         {
             var own = source.Find(path);
-            var table = DbTable.Decode(own is null ? bytes : source.ReadDecoded(own), TabFileNaming.Infos, schema);
+            var table = own is null ? FromBase(path,bytes,TabFileNaming.Infos) : DbTable.Decode(source.ReadDecoded(own),TabFileNaming.Infos,schema);
             var rows = table.RawRows.Where(row =>
             {
                 var group = PageCell(table, row, "unit_upgrade_group");
@@ -100,7 +113,7 @@ public sealed partial class Backend
         foreach (var (path, bytes) in data.Files.Where(file => PackSession.TableNameOf(file.Key) == TabFileNaming.Routes))
         {
             var fallback = source.Find(path) is null || materialized;
-            var table = DbTable.Decode(source.Find(path) is { } own ? source.ReadDecoded(own) : bytes, TabFileNaming.Routes, schema);
+            var table = source.Find(path) is { } own ? DbTable.Decode(source.ReadDecoded(own),TabFileNaming.Routes,schema) : FromBase(path,bytes,TabFileNaming.Routes);
             var rows = table.RawRows.Where(row => Eligible(PageCell(table, row, "base_unit_group"), fallback)
                 && Eligible(PageCell(table, row, "target_unit_group"), fallback)).ToList();
             overlay[path] = PageBytes(table, rows);
@@ -110,7 +123,7 @@ public sealed partial class Backend
         {
             var name = PackSession.TableNameOf(path);
             var fallback = source.Find(path) is null || materialized;
-            var table = DbTable.Decode(source.Find(path) is { } own ? source.ReadDecoded(own) : bytes, name, schema);
+            var table = source.Find(path) is { } own ? DbTable.Decode(source.ReadDecoded(own),name,schema) : FromBase(path,bytes,name);
             bool Keep(DbValue[] row) => name switch
             {
                 TabFileNaming.Groups => Eligible(PageCell(table, row, "unit_group"), fallback),

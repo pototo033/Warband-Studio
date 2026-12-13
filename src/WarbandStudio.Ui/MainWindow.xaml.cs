@@ -13,7 +13,10 @@ public partial class MainWindow : Window
 {
     private readonly MainViewModel _vm;
     private TutorialCenterWindow? _tutorialWindow;
-    private System.Windows.Point? _dragFrom;   // 兵种库拖拽起点（判断是不是"拖"而不是"点"）
+    private WhatsNewWindow? _whatsNewWindow;
+    private readonly AppSettings _settings;
+    private bool _helpOpened;
+
     private Task _tableCommit = Task.CompletedTask;
     private System.Windows.Controls.DataGrid? _editingTable;
     private void OnTableBeginningEdit(object sender, System.Windows.Controls.DataGridBeginningEditEventArgs e)
@@ -52,6 +55,7 @@ public partial class MainWindow : Window
 
     public MainWindow(AppSettings settings)
     {
+        _settings = settings;
         _vm = new MainViewModel(settings);
         InitializeComponent();
         DataContext = _vm;
@@ -77,7 +81,9 @@ public partial class MainWindow : Window
             await _tableCommit;
         };
         _vm.GameDirRequested += AskGameDirAsync;
-        _vm.PackOpened += PushCanvasData;
+        CanvasHost.ResolveProjectIcon = _vm.EnableCanvasIconHost();
+        _vm.PrepareOpeningCanvasAsync = PushOpeningCanvasAsync;
+        _vm.PackOpened += () => { if (!_vm.PublishingOpenedPack) PushCanvasData(); };
         _vm.CanvasChanged += PushCanvasData;
         LayoutUpdated += (_, _) => AlignCanvasHost();
         _vm.UnitPicked += (unit, url) => CanvasHost.SendAddUnit(unit, url);
@@ -109,17 +115,37 @@ public partial class MainWindow : Window
         // 切画布页签 → 切到那个包的画布（重推它的数据）
         _vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ViewModels.MainViewModel.ActiveCenterTab)) _vm.OnCenterTabChanged(); };
         _vm.PackOpened += async () => await _vm.LoadFactionsAsync();
-        CanvasHost.EditRequested += json => _vm.ApplyCanvasEdit(json);
-        // 兵种库 ← 画布：把兵牌拖进兵种库 = 从组里删掉这个兵
-        ListLibrary.AllowDrop = true;
-        ListLibrary.Drop += OnLibraryDrop;
+        Appearance.PageRequested += async category => await CanvasHost.SelectAppearancePageAsync(category);
+        CanvasHost.EditRequested += json =>
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("type", out var type) && type.GetString() is "activeTabChanged" or "openTabAppearance")
+            {
+                var category = doc.RootElement.GetProperty("category").GetString();
+                if (type.GetString() == "openTabAppearance" && !string.IsNullOrEmpty(category))
+                {
+                    ShowLeft(LeftAssetTab);
+                    _ = CanvasHost.SelectAppearancePageAsync(category);
+                }
+                Appearance.FollowCanvas(category);
+                return;
+            }
+            _vm.ApplyCanvasEdit(json);
+        };
+        InitializeArmory();
         Loaded += async (_, _) =>
         {
             await _vm.InitializeAsync();      // 里面会打开原版战帮升级 → 触发 PackOpened → 推画布数据
             await _vm.RestoreUpdateRecoveryAsync();
             await RunStartupArgsAsync();
-            // 第一次打开：自动放一遍教程（放过就记上；工具栏/全局选项里能再看）
-            if (!_vm.TourDone) { await Task.Delay(700); StartTour(); }
+            if (!IsLoaded) return;
+            var args = Environment.GetCommandLineArgs();
+            if (!_helpOpened && ShouldAutoShowWhatsNew(settings, args)) OpenWhatsNew();
+            else if (!_helpOpened && ShouldAutoStartTour(settings, args))
+            {
+                await Task.Delay(700);
+                if (IsLoaded && !_helpOpened && !_vm.TourDone) StartTour();
+            }
             // **启动时检查更新**（只提示、不自动替换；延迟几秒、后台跑，失败静默）
             await Task.Delay(5000);
             _vm.ReportUpdateInstallation();
@@ -182,6 +208,7 @@ public partial class MainWindow : Window
     {
         if (_aiExecuting) { e.Cancel = true; _vm.SetStatus("AI 操作执行中，请完成后关闭窗口。"); return; }
         if (_forceClosing) { base.OnClosing(e); return; }
+        if (_vm.IsOpening) { e.Cancel = true; _vm.SetStatus("正在打开工程或 Pack，请加载完成后关闭。"); return; }
         if (!_tableFlushedForClose && _editingTable is not null)
         { e.Cancel = true; Dispatcher.InvokeAsync(FlushTableThenCloseAsync); return; }
         _tableFlushedForClose = false;
@@ -335,40 +362,6 @@ public partial class MainWindow : Window
         await _vm.ClosePackByPathAsync(p);
     }
 
-    /// <summary>右栏选中种族/派系 → 刷新兵种库。</summary>
-    private void OnFactionSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (e.NewValue is ViewModels.FactionNode node) _vm.SelectedFaction = node;
-    }
-
-    /// <summary>兵种库双击一张牌 → 放到画布（新开一组）。</summary>
-    private void OnLibraryDoubleClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        // 种族兵种库和 mod 兵种库用的是同一套处理（谁触发算谁的）
-        if ((sender as System.Windows.Controls.ListBox)?.SelectedItem is ViewModels.UnitCard card) _vm.PickUnit(card);
-    }
-
-    /// <summary>「mod 兵种」页：选中包（= 全部表）或某个 main_units 表文件 → 换下面的兵种库。</summary>
-    private void OnModSelected(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (e.NewValue is ViewModels.MainViewModel.ModItem m) _vm.PickModNode(m);
-    }
-
-    private void OnAssignedLibraryPage(object sender, RoutedEventArgs e) => _vm.ShowUnassignedUnits = false;
-    private void OnUnassignedLibraryPage(object sender, RoutedEventArgs e) => _vm.ShowUnassignedUnits = true;
-
-    private void OnModRaceFilterClick(object sender, RoutedEventArgs e)
-    {
-        if (sender is System.Windows.Controls.CheckBox { DataContext: ViewModels.MainViewModel.ModItem mod } checkbox)
-            _vm.SetModRaceFilter(mod, checkbox.IsChecked == true);
-    }
-
-    private async void OnUnloadReferenceMod(object sender, RoutedEventArgs e)
-    {
-        if (sender is System.Windows.Controls.MenuItem { DataContext: ViewModels.MainViewModel.ModItem mod })
-            await _vm.UnloadReferenceModAsync(mod);
-    }
-
     /// <summary>左下「UI 素材库」右键 → 把这张图加进当前编辑的包（导出时落盘；不动画布）。</summary>
     /// <summary>
     /// 可编辑 ComboBox 的"箭头区兜底"：点在最右侧 30px（箭头那一块）就把下拉展开。
@@ -422,20 +415,12 @@ public partial class MainWindow : Window
         if (yes) _vm.DeleteWarbandCost();
     }
 
-    private void OnUiAssetAddToPack(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement fe || fe.Tag is not ViewModels.UiAssetItem item) return;
-        // **不问名字了**：写进包的名字由后端自动定（素材 key + _1/_2… 防重名），
-        // 真要改名用文件树右键「重命名」；要给页签用就走「换图」（那一步会按页签 key 命名）。
-        _vm.AddUiAssetToPack(item);
-    }
-
     /// <summary>
     /// 分栏拖动完成 → 逼画布（WebView2）重算尺寸。
     /// WebView2 是独立合成面，拖分栏时它不会跟着 Grid 实时重算，看起来就是"只有画布动了、左右栏没变"。
     /// </summary>
     private void OnSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
-        => CanvasHost.NudgeSize();
+        => ResizeCanvas();
 
     /// <summary>文件树右键 →「删除（这个文件）」：待导出新增的撤掉；包内条目会在导出时跳过。</summary>
     private void OnTreeDeleteFile(object sender, RoutedEventArgs e)
@@ -446,89 +431,119 @@ public partial class MainWindow : Window
         _vm.RemovePackFile(item);
     }
 
-    /// <summary>使用引导（v1.8.14 全功能暗幕聚光灯引导：支持自动切换对应页签后再聚焦）。</summary>
+    /// <summary>聚光灯只在需要时临时展开对应区域，不改工程的停靠偏好。</summary>
     private List<Views.TourWindow.Step> TourSteps() =>
     [
-        new("", "WELCOME · 战帮树工坊", "欢迎使用战帮树工坊（WarbandStudio）",
-            "这是一款面向《全面战争：战锤 3》战帮升级 MOD 的专业可视化工作台：\n" +
-            "支持工程化隔离、原版战帮继承覆盖、1:1 像素画布、三表联动成本工坊、重复兵自动兼容、原生 DB 改表与 MCP AI 协作。\n\n" +
-            "接下来用 10 个步骤为你逐区亮灯导览，全程支持键盘 ← / → 切换，随时可跳过或打开完整实战教程中心。",
-            "小贴士：首次使用建议先在左下「全局选项」确认《战锤 3》游戏根目录，即可自动解析原版兵牌图、中文译名与 RPFM 诊断缓存。"),
-
-        new("MainToolbar", "STEP 01 · 顶部工作台", "工具栏：工程、保存、工具与教程",
-            "顶部按工作流清晰分组：\n" +
-            "• 工程：一键续接「上次工程」、新建或打开工程；\n" +
-            "• 保存：「保存 Pack」（Ctrl+S）带自动备份与全量校验，可开启「自动保存」；\n" +
-            "• 工具：「加载兵种 mod」「诊断」「AI 接口（MCP）」「导出编辑与日志」；\n" +
-            "• 帮助：「✦ 教程中心」（F1）可边查边做，「界面引导」可随时重看本导览。",
-            "顶部菜单栏的「工程 / 视图 / 工具 / 帮助」均已激活，可通过「视图」一键跳转面板或重置三栏宽度。"),
-
-        new("TreeFiles", "STEP 02 · 左上文件树", "工程与 Pack 文件树",
-            "以「工程 → Pack → 全量 DB / UI 文件」层级展示当前工作区。\n" +
-            "• 双击任意 DB 表文件：在中间打开原生高速表视图，可直接改单元格并自动同步引用；\n" +
-            "• 红色加粗文件 = 本次保存会修改到的文件；「（待导出）」= 尚未落盘的新建文件；\n" +
-            "• 右键可导入 WUU 模板、管理工程自动打开清单、查看 20 份历史版本并一键还原。",
-            "文件树已完整展示包内全部 DB 文件，改表和画布编辑共用同一条撤销/重做事务栈。"),
-
-        new("CenterWorkspace", "STEP 03 · 中间主区", "1:1 战帮画布与原版继承",
-            "画布与游戏内 1296×780 战帮面板 1:1 像素对齐，自动合并显示当前 MOD 未替换的原版战帮页签、兵组与路线——纯浏览不产生编辑，首次改动才暂存覆盖。\n" +
-            "• 左键拖牌改坐标（Shift 精调），中键平移，滚轮缩放，空白处框选多选；\n" +
-            "• 左上「选择 / 吸附 / 无连线」：吸附支持 X / Y / 50px 顶点，「无连线」以黄色虚线透视未画线的升级关系；\n" +
-            "• 右侧悬空页签列：支持新建、重命名、换图、复制粘贴本页、跨 mod 导入页签、删除页签与「允许显示的派系 / 种族（含反选）」。",
-            "点选两张兵牌即可建立升级（支持「只升级不连线」与「双向升级」）；点连线可拖动暖金手柄微调折点。"),
-
-        new("TreeFactions", "STEP 04 · 右上视图", "种族与派系筛选",
-            "在「种族 / 派系」树中选择任意种族或传奇派系，画布会自动切换到对应页签，并实时重算每张兵牌的权限角标：\n" +
-            "• 无角标 = 在当前范围内拥有合法军事组或正向专属许可；\n" +
-            "• 蓝色角标 = 没有任何军事组或专属许可；\n" +
-            "• 黄色角标 = 属于其他派系/种族但不包含当前所选范围。",
-            "右键画布兵牌即可「添加归属」或「移除归属…」，精确区分军事组与派系专属正向许可。",
-            () => RightTabs.SelectedItem = RightFactionTab),
-
-        new("ListLibrary", "STEP 05 · 右下兵种库", "实时兵种库与「未分配归属」",
-            "直接读取游戏原版、当前包与参考包的实时数据库，支持按中文名或 unit key 瞬间检索。\n" +
-            "• 双击或直接拖入画布即可创建兵组；按住 Ctrl 将画布兵牌拖回兵种库可快速移除；\n" +
-            "• 切换上方单选到「未分配归属」可找到缺少标准种族/派系归属的特殊或第三方单位；\n" +
-            "• 同一单位支持自由复用在多个兵组和页签中，保存时自动编译重复兵兼容方案。",
-            "重复兵兼容账本仅对本地玩家派系生效，不遍历 AI 回合，零过回合性能负担。",
-            () => RightTabs.SelectedItem = RightFactionTab),
-
-        new("TreeMods", "STEP 06 · 外部兵种", "mod 兵种参考包（工程记忆）",
-            "通过顶栏「加载兵种 mod」导入其他作者的兵种包后，这里会列出每个包新增的单位（自动解析卡图与中文名）。\n" +
-            "• 工程会自动记住已加载的兵种包路径，下次打开同一工程自动加载；\n" +
-            "• 每个 mod 可单独勾选「按种族筛」联动「种族 / 派系」过滤；右键可卸载并取消自动加载。",
-            "若保存时提示外部单位引用缺失，先在这里加载对应兵种 mod，RPFM 校验就会自动识别外部单位。",
-            () => RightTabs.SelectedItem = RightModTab),
-
-        new("CostTab", "STEP 07 · 成本工坊", "三表联动成本工坊与多资源池",
-            "一次提交同步写入 resource_costs、资源池挂点与成本↔资源关联三张表，顶部暖金提示条标明当前写入的目标 Pack。\n" +
-            "• 金币与资源数额均带符号：**负数 = 消耗，正数 = 获得**；\n" +
-            "• 支持多资源组合：「追加资源」保留已有条目，「替换当前」仅更新所选关联；\n" +
-            "• 「重命名…」会自动迁移资源关联并同步改写引用该成本的升级路线。",
-            "新建或修改后可直接在底部「落表预览」核对写入内容，并立即在画布的升级对话框里选用。",
-            () => RightTabs.SelectedItem = CostTab),
-
-        new("LeftTabs", "STEP 08 · 左下设置与诊断", "全局选项、诊断引用与 UI 素材库",
-            "左下分页面板集成三大辅助模块：\n" +
-            "• 全局选项：设置游戏目录、配置项目 key（新组命名「项目key_页签_兵种」）、检查更新与查看实时后端日志；\n" +
-            "• 诊断 · 引用：查看内置 RPFM 4.7.4 与战帮引用完整性体检结果（Error 阻止保存保护原包）；\n" +
-            "• UI 素材库：管理本地背景图与按钮图，导入 PNG 后右键即可添加到当前 Pack。",
-            "保存前每次都会在工程 old/ 目录留存一份历史版本（保留最近 20 份），随时可在「工程 → 历史版本…」回滚。",
-            () => LeftTabs.SelectedItem = LeftGlobalTab),
-
-        new("BtnHelpCenter", "DONE · 随时查阅", "教程中心已就绪，开始创作吧！",
-            "需要查阅更详细的实战步骤（例如页签显示反选真值表、重复兵冲突处理、MCP AI 接口配置、快捷键全表或报错排查）时，随时点击顶栏暖金按钮「✦ 教程中心」或按 F1。\n\n" +
-            "教程中心支持独立停留在侧边，无需关闭即可边看边操作画布！",
-            "每个主要面板右上角的「?」小问号按钮，也可以随时呼出该区域的单步精准帮助。",
-            () => RightTabs.SelectedItem = RightFactionTab),
+        new("MainToolbar", "01 / 10", "顶部工作台",
+            "新建工程后点「新建战帮」，可选纯原版空白包、附带本地原版 TWUI 或 WUU 模板。也可以从已有 Pack 开始。",
+            "在工具栏管理 MOD 栈、重建缓存、保存 Pack 或打开教程中心。"),
+        new("TreeFiles", "02 / 10", "工程与 Pack 文件树",
+            "展开 Pack 查看 DB 和 UI 文件。双击表格进入编辑器，红色文件表示待写入。保存前会备份到工程 old/。",
+            "工程保留最近 20 份历史版本。", () => ShowLeft(LeftPackTab)),
+        new("ModStackTab", "03 / 10", "基底 MOD 与扩展 MOD",
+            "多卷大修按顺序加入基底 MOD，靠后覆盖靠前。扩展 MOD 可单独浏览，也能逐包勾选「并入种族」。",
+            "工程 .cache/ 加速下次打开，不会写进导出包。", () => ShowLeft(ModStackTab)),
+        new("LeftAssetTab", "04 / 10", "页签外观与一步换图",
+            "选背景或按钮槽位，拖入 PNG 或点「选 PNG…」。也可以双击本包图片或本地素材直接应用。默认保留旧图为 _1.png。",
+            "图名有差异时可一键规范图名。清理闲置图前先核对清单。", () => ShowLeft(LeftAssetTab)),
+        new("ContextBar", "05 / 10", "种族与派系上下文栏",
+            "输入种族名或 key，再选择派系。画布与军械库跟随当前范围，基底 MOD 胶囊可直达 MOD 栈。",
+            "两端的按钮可以折叠或展开侧栏。"),
+        new("CenterWorkspace", "06 / 10", "1:1 战帮画布与原版继承",
+            "零模板原版起步会显示尚未被覆盖的原版内容。首次修改界面时确认提取本机纯净 TWUI。拖牌摆位，框选两组建立升级。",
+            "中键平移、滚轮缩放。右键页签可复制、换图或限制显示。"),
+        new("BottomArmoryHost", "07 / 10", "宽幅军械库与兵种库",
+            "按类型、阶位、来源、精锐与角色筛选。悬停「改」查看 Diff，双击或拖牌至画布。蓝标表示没有归属，黄标表示不在当前范围。",
+            "可停靠底部、右侧或独立浮窗，工程会记住选择。", () => DockArmory("Bottom", false)),
+        new("CostTab", "08 / 10", "三表联动成本工坊",
+            "核对目标 Pack，填写金币和资源数额。负数消耗，正数获得。追加会保留其他资源，替换只改选中关联。",
+            "在落表预览核对成本、资源池和关联三张表。", ShowCost),
+        new("LeftTabs", "09 / 10", "全局选项与 RPFM 诊断",
+            "在全局选项设置游戏根目录和项目 key。保存受阻时查看「诊断 · 引用」中的表、行和单位 key。",
+            "Error 会阻止写入，Warning 可保留提示继续保存。", () => ShowLeft(LeftGlobalTab)),
+        new("BtnHelpCenter", "10 / 10", "教程中心与单步帮助",
+            "按 F1 打开教程中心，输入关键词查找实战步骤。各区的「?」可单独查看对应引导。",
+            "可让教程窗口停留在工作台旁，边查边做。", () => ShowLeft(LeftPackTab))
     ];
+
+    private void ShowGuide(List<TourWindow.Step> steps, bool single, string? chapter)
+    {
+        _helpOpened = true;
+        _whatsNewWindow?.Close();
+        var dock = _dock;
+        var height = ArmoryRow.Height;
+        var guide = new TourWindow(this, steps, single, () => OpenTutorialCenter(chapter));
+        guide.Closed += (_, _) =>
+        {
+            if (_closingWorkspace) return;
+            if (_dock != dock) DockArmory(dock, false);
+            if (dock == "Bottom" && ArmoryRow.Height != height)
+            {
+                SetHeight(height.IsAbsolute && height.Value <= 36 ? "Collapse" : "Standard");
+                ArmoryRow.Height = height;
+            }
+        };
+        guide.Show();
+    }
 
     /// <summary>全局选项 →「检查更新」（启动时也会自动查一次）。</summary>
     private void OnCheckUpdates(object sender, RoutedEventArgs e) => _ = _vm.CheckUpdatesAsync();
 
+    private static readonly HashSet<string> AutomationOptions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "--ui-selftest", "--open-pack", "--export-to", "--open-table", "--library", "--canvas-edit"
+    };
+
+    private static bool IsAutomation(IEnumerable<string> args) =>
+        args.Any(arg => AutomationOptions.Contains(arg.Split('=', 2)[0]));
+
+    public static bool ShouldAutoShowWhatsNew(AppSettings settings, IEnumerable<string> args) =>
+        settings.PersistChanges && !IsAutomation(args) && settings.LastSeenWhatsNew != WhatsNewWindow.ReleaseKey;
+
+    public static bool ShouldAutoStartTour(AppSettings settings, IEnumerable<string> args) =>
+        settings.PersistChanges && !settings.TourDone && settings.LastSeenWhatsNew == WhatsNewWindow.ReleaseKey && !IsAutomation(args);
+
+    private void OnWhatsNew(object sender, RoutedEventArgs e) => OpenWhatsNew();
+
+    private WhatsNewWindow GetOrCreateWhatsNewWindow()
+    {
+        if (_whatsNewWindow != null) return _whatsNewWindow;
+        var window = new WhatsNewWindow(_vm.AppVersion, StartTour, OpenTutorialCenter, () =>
+        {
+            _settings.LastSeenWhatsNew = WhatsNewWindow.ReleaseKey;
+            _settings.Save();
+        });
+        window.Closed += (_, _) => _whatsNewWindow = null;
+        return _whatsNewWindow = window;
+    }
+
+    private void OpenWhatsNew()
+    {
+        try
+        {
+            var window = GetOrCreateWhatsNewWindow();
+            if (window.IsVisible)
+            {
+                if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+                window.Activate();
+                return;
+            }
+            window.Owner = this;
+            window.Show();
+            _helpOpened = true;
+        }
+        catch (Exception ex)
+        {
+            _whatsNewWindow = null;
+            _vm.SetStatus("更新说明打开失败：" + ex.Message);
+            FileLog.Write("更新说明打开失败", ex);
+        }
+    }
+
     /// <summary>打开独立「帮助与实战教程」中心窗口（单实例，可指定起始章节）。</summary>
     private void OpenTutorialCenter(string? chapterId = null)
     {
+        _helpOpened = true;
         try
         {
             if (_tutorialWindow is { IsLoaded: true })
@@ -549,16 +564,16 @@ public partial class MainWindow : Window
     private void OnOpenShortcuts(object sender, RoutedEventArgs e) => OpenTutorialCenter("shortcuts");
 
     /// <summary>视图菜单：快速切换侧栏面板或重置默认列宽。</summary>
-    private void OnFocusLeftGlobal(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftGlobalTab;
-    private void OnFocusLeftDiag(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftDiagTab;
-    private void OnFocusLeftAssets(object sender, RoutedEventArgs e) => LeftTabs.SelectedItem = LeftAssetTab;
-    private void OnFocusRightFaction(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = RightFactionTab;
-    private void OnFocusRightMods(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = RightModTab;
-    private void OnFocusRightCost(object sender, RoutedEventArgs e) => RightTabs.SelectedItem = CostTab;
+    private void OnFocusLeftGlobal(object sender, RoutedEventArgs e) => ShowLeft(LeftGlobalTab);
+    private void OnFocusLeftDiag(object sender, RoutedEventArgs e) => ShowLeft(LeftDiagTab);
+    private void OnFocusLeftAssets(object sender, RoutedEventArgs e) => ShowLeft(LeftAssetTab);
+    private void OnFocusRightFaction(object sender, RoutedEventArgs e) => RaceBox.Focus();
+    private void OnFocusRightMods(object sender, RoutedEventArgs e) => ShowLibrary(true);
+    private void OnFocusRightCost(object sender, RoutedEventArgs e) => ShowCost();
     private void OnResetLayout(object sender, RoutedEventArgs e)
     {
-        ColLeft.Width = new GridLength(320);
-        ColRight.Width = new GridLength(312);
+        SetPane(true, true);
+        SetPane(false, true);
         _vm.SetStatus("已重置三栏默认宽度");
     }
 
@@ -583,7 +598,7 @@ public partial class MainWindow : Window
         try
         {
             _vm.TourDone = true;          // 放过一遍就记上（不再自动弹；随时能重看）
-            new Views.TourWindow(this, TourSteps(), single: false, openManual: () => OpenTutorialCenter()).Show();
+            ShowGuide(TourSteps(), false, null);
         }
         catch (Exception ex) { _vm.SetStatus("引导打开失败：" + ex.Message); }
     }
@@ -595,11 +610,7 @@ public partial class MainWindow : Window
         if (step is null) return;
         try
         {
-            new Views.TourWindow(
-                this,
-                [step],
-                single: true,
-                openManual: () => OpenTutorialCenter(manualChapter)).Show();
+            ShowGuide([step], true, manualChapter);
         }
         catch { }
     }
@@ -628,81 +639,6 @@ public partial class MainWindow : Window
         _vm.RenamePackFile(item, name);
     }
 
-    /// <summary>左下「UI 素材库」右键 → 复制"写进包时的路径"。</summary>
-    private void OnUiAssetCopyPath(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement fe || fe.Tag is not ViewModels.UiAssetItem item) return;
-        try
-        {
-            System.Windows.Clipboard.SetText(item.PackPath);
-            _vm.SetStatus("已复制（写进包时的路径）：" + item.PackPath);
-        }
-        catch { /* 剪贴板被别的程序占着就算了 */ }
-    }
-
-    /// <summary>左下「UI 素材库」右键 →「重命名…」：改素材库里的文件后缀（前缀按类型保留）。</summary>
-    private void OnUiAssetRename(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement fe || fe.Tag is not ViewModels.UiAssetItem item) return;
-        var prefix = item.Kind == "btn" ? "button_upgrade_" : item.Kind == "bg" ? "background_images_" : "ui_";
-        var cur = item.Name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
-            ? item.Name[prefix.Length..].Replace(".png", "")
-            : (item.Name.EndsWith(".png", StringComparison.OrdinalIgnoreCase) ? item.Name[..^4] : item.Name);
-        var input = Views.InputDialog.Ask("重命名素材",
-            $"新的名字（后缀）：素材库里会叫 {prefix}<后缀>.png（注：这只改素材库里的名字；写进包里的名字在「添加到当前包」时填）", cur, this);
-        if (input is null) return;
-        _vm.RenameUiAsset(item, input.Trim());
-    }
-
-    /// <summary>左下「UI 素材库」→「导入背景图…/导入按钮图…」：选 PNG 复制进本地素材库（按按钮上的 Tag 定类型）。</summary>
-    private void OnUiAssetImport(object sender, RoutedEventArgs e)
-    {
-        var kind = (sender as FrameworkElement)?.Tag as string == "btn" ? "btn" : "bg";
-        var dlg = new Microsoft.Win32.OpenFileDialog
-        {
-            Title = kind == "btn" ? "导入按钮图（.png，可多选）" : "导入背景图（.png，可多选）",
-            Filter = "PNG 图片 (*.png)|*.png",
-            Multiselect = true,
-        };
-        if (dlg.ShowDialog() != true) return;
-        _vm.ImportUiAssets(dlg.FileNames, kind);
-    }
-
-    /// <summary>左下「UI 素材库」→「恢复内置素材」：把删掉的内置素材铺回来（删错了的救回来）。</summary>
-    private void OnUiAssetReset(object sender, RoutedEventArgs e)
-    {
-        if (_vm.Confirm is not null &&
-            !_vm.Confirm("把删掉的内置素材重新铺回来？\n（清空\"已移除\"名单；你自己导入的素材不受影响）")) return;
-        _vm.ResetUiLibrary();
-    }
-
-    /// <summary>左下「UI 素材库」右键 → 从素材库移除（只删本地那份）。</summary>
-    private void OnUiAssetRemove(object sender, RoutedEventArgs e)
-    {
-        if (sender is not FrameworkElement fe || fe.Tag is not ViewModels.UiAssetItem item) return;
-        if (_vm.Confirm is not null && !_vm.Confirm($"从素材库移除「{item.Name}」？\n（只删本地那份，不动任何包）")) return;
-        _vm.RemoveUiAsset(item);
-    }
-
-    /// <summary>从兵种库把一张牌拖出来（放到画布上 = 新开一组）。</summary>
-    private void OnLibraryDragStart(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        _dragFrom = e.GetPosition(sender as System.Windows.Controls.ListBox ?? ListLibrary);
-    }
-
-    private void OnLibraryMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        if (e.LeftButton != System.Windows.Input.MouseButtonState.Pressed || _dragFrom is null) return;
-        var lb = sender as System.Windows.Controls.ListBox ?? ListLibrary;
-        var now = e.GetPosition(lb);
-        if (Math.Abs(now.X - _dragFrom.Value.X) < 6 && Math.Abs(now.Y - _dragFrom.Value.Y) < 6) return;
-        if (lb.SelectedItem is not ViewModels.UnitCard card) return;
-        _dragFrom = null;
-        // Chromium 是标准的 OLE 拖放目标：把兵种 key 当纯文本带过去，页面里 drop 就能收到
-        var data = new System.Windows.DataObject(System.Windows.DataFormats.UnicodeText, card.Key);
-        System.Windows.DragDrop.DoDragDrop(ListLibrary, data, System.Windows.DragDropEffects.Copy);
-    }
-
     /// <summary>兵牌拖进兵种库 = 把这兵从它的组里删掉（记成待导出，导出时改 junction）。</summary>
     private void OnLibraryDrop(object sender, System.Windows.DragEventArgs e)
     {
@@ -718,13 +654,27 @@ public partial class MainWindow : Window
                 var group = m.TryGetProperty("group", out var g) ? g.GetString() ?? "" : "";
                 if (unit.Length > 0 && group.Length > 0)
                 {
-                    _vm.ApplyCanvasEdit($"{{\"type\":\"removeUnit\",\"group\":\"{group}\",\"unit\":\"{unit}\"}}");
+                    _vm.ApplyCanvasEdit(JsonSerializer.Serialize(new { type = "removeUnit", group, unit }));
+                    e.Handled = true;
                     return;
                 }
             }
         }
         catch { /* 不是我们的载荷就按普通文本处理 */ }
         _vm.SetStatus("拖进来的不是兵牌（只有从画布拖来的兵牌会被当成删除）");
+    }
+
+    private async Task PushOpeningCanvasAsync()
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var json = await _vm.ReadCanvasAsync();
+            FileLog.Write($"画布数据已生成（{json.Length} 字符，后台 {timer.ElapsedMilliseconds} ms）");
+            CanvasHost.Render(json);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { FileLog.Write("画布数据构建失败（可能没打开包或缺表）", ex); }
     }
 
     /// <summary>把当前包的战帮数据推给画布（没打开包/缺表就静默跳过）。</summary>

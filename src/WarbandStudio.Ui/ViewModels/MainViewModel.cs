@@ -79,6 +79,7 @@ public sealed partial class MainViewModel : ObservableObject
         ChooseGameDirCommand = new RelayCommand(ChooseGameDirAsync, () => !IsBusy);
         ApplyGameCommand = new RelayCommand(ApplyGameDirAsync, () => !IsBusy);
         DiagnosticsCommand = new RelayCommand(RunDiagnosticsAsync, () => !IsBusy);
+        PackOpened += () => Raise(nameof(KeepArtBackup));
         LoadUiAssetsCommand = new RelayCommand(() => { LoadUiAssets(); return Task.CompletedTask; }, () => PackOpen);
     }
 
@@ -116,6 +117,8 @@ public sealed partial class MainViewModel : ObservableObject
         {
             _project = value;
             Raise(nameof(Project));
+            Raise(nameof(ModCacheStatusText));
+            Raise(nameof(ArmoryDockMode));
             Raise(nameof(HasProject));
             Raise(nameof(ProjectName));
             Raise(nameof(ProjectDir));
@@ -207,16 +210,33 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    private bool _isOpening;
+    public bool IsOpening
+    {
+        get => _isOpening;
+        private set
+        {
+            if (!Set(ref _isOpening, value)) return;
+            Raise(nameof(IsBusy));
+            RefreshBusyCommands();
+        }
+    }
+
     public bool IsBusy
     {
-        get => _isBusy;
+        get => _isBusy || IsOpening;
         private set
         {
             if (!Set(ref _isBusy, value)) return;
-            foreach (var c in new[] { OpenPackCommand, OpenUnitPackCommand, SavePackCommand, SavePackAsCommand, ClosePackCommand,
-                                      ChooseGameDirCommand, ApplyGameCommand, DiagnosticsCommand, ExportDiagnosticBundleCommand })
-                c.RaiseCanExecute();
+            RefreshBusyCommands();
         }
+    }
+
+    private void RefreshBusyCommands()
+    {
+        foreach (var c in new[] { OpenPackCommand, OpenUnitPackCommand, SavePackCommand, SavePackAsCommand, ClosePackCommand,
+                                  CloseProjectCommand, ChooseGameDirCommand, ApplyGameCommand, DiagnosticsCommand, ExportDiagnosticBundleCommand })
+            c.RaiseCanExecute();
     }
 
     public bool PackOpen => _backend.Pack?.IsOpen == true;
@@ -302,6 +322,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>当前画布对应的包（切页签后重推数据用）。</summary>
     public async void OnCenterTabChanged()
     {
+        // 打开流程已激活会话并负责推送一次，忽略 TabControl 在插入页签时的同步回写。
+        if (_selectingOpenedPack) return;
         var requested = _activeCenterTab;
         if (FlushTableEdits is not null) await FlushTableEdits();
         if (!ReferenceEquals(requested, _activeCenterTab)) return;
@@ -322,7 +344,7 @@ public sealed partial class MainViewModel : ObservableObject
         RememberOpenProjectPacks();
         PackOpened?.Invoke();
         RefreshLibrarySoon(refreshFactions: false);
-        LoadUiAssets();          // 左下「UI 素材库」跟着换成这个包的图
+        LoadUiAssets();          // 页签外观中的「本地素材库」跟着换成这个包的图
         RefreshPooledResources(); // 成本工坊清单也跟着换（切画布 = 换当前包）
     }
 
@@ -334,6 +356,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         var units = _backend.CanvasUnits();
         foreach (var card in _libAll.Concat(_modLibAll)) card.InTree = units.Contains(card.Key);
+        Raise(nameof(LibraryTitle));
+        Raise(nameof(ModLibraryTitle));
     }
 
     /// <summary>画布上拖动了一张牌：记下所属组的新坐标（导出时生效）。</summary>
@@ -355,7 +379,11 @@ public sealed partial class MainViewModel : ObservableObject
         set
         {
             if (!Set(ref _selectedFaction, value)) return;
-            if (!ShowUnassignedUnits) _ = LoadLibraryAsync(value?.Key);
+            if (!ShowUnassignedUnits)
+            {
+                if (value is not null) _ = LoadLibraryAsync(value.Key);
+                else { ++_libRefreshGen; _libAll = []; ApplyLibFilter(); }
+            }
             Raise(nameof(CanFilterModRace));
             if (_selectedMod is { } mod && _modRaceFilters.Contains(mod.Key)) _ = LoadModLibraryAsync(mod);
             // 种族和派系选择只影响归属判定及兵种库，画布仍显示当前页签全部单位
@@ -493,13 +521,13 @@ public sealed partial class MainViewModel : ObservableObject
             if (Mods.Count == 0) { SelectedMod = null; return; }
             // 刚加载的那个优先选中；否则保持当前选中（还在列表里就不跳）
             var pack = (selectKey is { Length: > 0 }
-                        ? Mods.FirstOrDefault(m => m.Key.Equals(selectKey, StringComparison.OrdinalIgnoreCase))
+                        ? Mods.FirstOrDefault(m => m.Children.Count > 0 && m.Key.Equals(selectKey, StringComparison.OrdinalIgnoreCase))
                         : null)
                        ?? (previous is not null ? Mods.FirstOrDefault(m => m.Key.Equals(previous.Key, StringComparison.OrdinalIgnoreCase)) : null)
-                       ?? Mods[0];
+                       ?? Mods.FirstOrDefault(m => m.Children.Count > 0) ?? Mods[0];
             // 默认落到**第一张 main_units 表文件**上（而不是包根 = "这个包的全部兵"）——
             // 用户口径：不要一进来就停在"全部"，自动切到具体的表里
-            var selected = selectKey is null && previous is not null && pack.Key.Equals(previous.Key, StringComparison.OrdinalIgnoreCase)
+            var selected = previous is not null && pack.Key.Equals(previous.Key, StringComparison.OrdinalIgnoreCase)
                 ? previous.IsFile ? pack.Children.FirstOrDefault(m => string.Equals(m.TablePath, previous.TablePath, StringComparison.OrdinalIgnoreCase)) ?? pack : pack
                 : pack.Children.FirstOrDefault() ?? pack;
             selected.IsSelected = true;
@@ -519,25 +547,7 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var json = await ReadCurrentAsync(() => _backend.BuildModUnitLibraryJson(mod.Key, mod.TablePath, race));
             if (gen != _modGen) return;
-            _modLibAll = [];
-            using var doc = JsonDocument.Parse(json);
-            var icons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (doc.RootElement.TryGetProperty("icons", out var ic))
-                foreach (var p in ic.EnumerateObject()) icons[p.Name] = p.Value.GetString() ?? "";
-            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (doc.RootElement.TryGetProperty("names", out var nc))
-                foreach (var p in nc.EnumerateObject()) names[p.Name] = p.Value.GetString() ?? "";
-            var inTree = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            if (doc.RootElement.TryGetProperty("inTree", out var it) && it.ValueKind == JsonValueKind.Array)
-                foreach (var x in it.EnumerateArray()) { var v = x.GetString() ?? ""; if (v.Length > 0) inTree.Add(v); }
-            foreach (var u in doc.RootElement.GetProperty("units").EnumerateArray())
-            {
-                var k = u.GetString() ?? "";
-                if (k.Length == 0) continue;
-                icons.TryGetValue(k, out var url);
-                names.TryGetValue(k, out var nm);
-                _modLibAll.Add(new UnitCard(k, url, _backend.LocalIconPath(url), nm, inTree.Contains(k)));
-            }
+            _modLibAll = ReadCards(json);
             ApplyModLibFilter();
         }
         catch (OperationCanceledException) { }
@@ -567,8 +577,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (tab is CanvasTab ct)
         {
             // 未导出编辑按**这个页签那个包**算（不是"当前包"）：右键关别的包时，当前包有编辑不该误弹
-            var pending = _backend.EditCountOf(ct.PackPath) > 0;
-            if (pending)
+            if (ct.PackPath is { Length: > 0 } path && _backend.EditCountOf(path) > 0)
             {
                 // 三选一：0=保存（写回原包；工程里会留一份历史版本） 1=放弃编辑并关闭 2=取消（不关）
                 var choice = AskSave?.Invoke(ct.Header, _backend.EditSummaryOf(ct.PackPath)) ?? 1;
@@ -576,9 +585,9 @@ public sealed partial class MainViewModel : ObservableObject
                 if (choice == 0)
                 {
                     Status = "关闭前先保存…";
-                    if (!await SavePackByPathAsync(ct.PackPath)) { Status = "保存失败，画布保持打开（见日志）"; return; }
+                    if (!await SavePackByPathAsync(path)) { Status = "保存失败，画布保持打开（见日志）"; return; }
                 }
-                else _backend.DiscardEditsOf(ct.PackPath);   // 清**这个页签那个包**的编辑（当前包可能已经被挪走了）
+                else _backend.DiscardEditsOf(path);   // 清**这个页签那个包**的编辑（当前包可能已经被挪走了）
             }
             var session = _backend.Packs.FirstOrDefault(x => string.Equals(x.PackPath, ct.PackPath, StringComparison.OrdinalIgnoreCase));
             if (session is not null) await _backend.CloseSessionAsync(session);
@@ -606,7 +615,7 @@ public sealed partial class MainViewModel : ObservableObject
         catch (IndexOutOfRangeException)
         {
             // 万一 TabControl 还在用旧容器：下一帧再删，别让异常冒到全局弹框
-            App.Current.Dispatcher.InvokeAsync(
+            await App.Current.Dispatcher.InvokeAsync(
                 () => { if (CenterTabs.Contains(tab)) CenterTabs.Remove(tab); },
                 System.Windows.Threading.DispatcherPriority.Background);
         }
@@ -628,7 +637,7 @@ public sealed partial class MainViewModel : ObservableObject
                : "画布显示全部";
     }
 
-    // ── 左下「UI 素材库」：**本地素材**（内置 WUU+雪乃 + 导入的），右键"添加到当前包"（不动画布）──
+    // ── 页签外观中的「本地素材库」：**本地素材**（内置 WUU+雪乃 + 导入的），右键"添加到当前包"（不动画布）──
 
     public ObservableCollection<UiAssetItem> UiAssets { get; } = [];
     private List<UiAssetItem> _uiAssetsAll = [];
@@ -729,7 +738,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (target.Length == 0) { Status = "这张图没能加进包（名字 _1…_999 都被占了？）"; return false; }
         RebuildTree();                 // 树里立刻出现「<文件名>（待导出）」——不然会以为"添加到包没生效"
         PackOpened?.Invoke();          // **立刻重推画布**：换图/新建页签的选择器要马上能看到这张图
-        Status = $"已把「{item.Name}」加进当前包 → {System.IO.Path.GetFileName(target)}（要用到页签上走「换图」，那一步会按页签 key 命名）　{_backend.EditSummary}";
+        Status = $"已把「{item.Name}」加进当前包 → {System.IO.Path.GetFileName(target)}（仅入包，未换图）　{_backend.EditSummary}";
         return true;
     }
 
@@ -775,13 +784,19 @@ public sealed partial class MainViewModel : ObservableObject
             using var message = JsonDocument.Parse(json);
             var type = message.RootElement.GetProperty("type").GetString();
             if (type == "exportDiagnosticBundle") { _ = ExportDiagnosticBundleAsync(); return; }
+            var extract = type is "newTab" or "setTabAllowedFactions" && !_backend.HasWarbandUi;
+            if (extract && !EnsureEditableWarbandUi()) return;
             if (type is "deleteTab")
             {
                 var category = message.RootElement.GetProperty("category").GetString() ?? "";
                 if (Confirm?.Invoke($"删除页签「{category}」？\n\n该页的兵组、关联升级和连线将被移除。保存前可撤销。") != true) return;
             }
             if (type is "undo" or "redo" or "renameGroup" or "copyTab" or "pasteTab" or "deleteTab") { lock (_backend.StateSync) ApplyCanvasEditCore(json); }
-            else _backend.Edit(() => { ApplyCanvasEditCore(json); return true; });
+            else _backend.Edit(() => {
+                if (extract) _backend.EnsureVanillaTwuiInCurrentPack();
+                ApplyCanvasEditCore(json);
+                return true;
+            });
         }
         catch (Exception ex) { Status = "画布编辑失败：" + ex.Message; FileLog.Write("画布编辑事务失败", ex); }
     }
@@ -1208,6 +1223,7 @@ public sealed partial class MainViewModel : ObservableObject
                 fresh.Add(node); // 非传奇派系及共享军事组的单位并入种族，种族节点始终保留。
             }
             SyncFactionTree(fresh);
+            Raise(nameof(Factions));
             if (_selectedFaction?.Key.StartsWith("generic:", StringComparison.OrdinalIgnoreCase) == true)
                 SelectedFaction = Factions.FirstOrDefault(node => node.Race.Equals(_selectedFaction.Race, StringComparison.OrdinalIgnoreCase));
             Status = $"种族/派系：{Factions.Count} 个种族（选一个看它的兵）";
@@ -1298,26 +1314,23 @@ public sealed partial class MainViewModel : ObservableObject
     }
 
     /// <summary>兵种库 JSON → 界面（读库和"编辑后自动刷新"共用这一段）。</summary>
+    private List<UnitCard> ReadCards(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        var icons = root.GetProperty("icons").Deserialize<Dictionary<string,string>>()!;
+        var names = root.GetProperty("names").Deserialize<Dictionary<string,string>>()!;
+        var inTree = root.GetProperty("inTree").Deserialize<HashSet<string>>()!;
+        return root.GetProperty("units").EnumerateArray().Select(u => {
+            var key = u.GetString()!;
+            var url = icons.GetValueOrDefault(key);
+            return UnitCard.FromLibrary(root, key, url, _backend.LocalIconPath(url), names.GetValueOrDefault(key), inTree.Contains(key));
+        }).ToList();
+    }
+
     private void ApplyLibraryJson(string json)
     {
-        _libAll = [];
-        using var doc = JsonDocument.Parse(json);
-        var icons = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (doc.RootElement.TryGetProperty("icons", out var ic))
-            foreach (var p in ic.EnumerateObject()) icons[p.Name] = p.Value.GetString() ?? "";
-        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (doc.RootElement.TryGetProperty("names", out var nc))
-            foreach (var p in nc.EnumerateObject()) names[p.Name] = p.Value.GetString() ?? "";
-        foreach (var u in doc.RootElement.GetProperty("units").EnumerateArray())
-        {
-            var k = u.GetString() ?? "";
-            if (k.Length == 0) continue;
-            icons.TryGetValue(k, out var url);
-            names.TryGetValue(k, out var nm);
-            var inTree = doc.RootElement.TryGetProperty("inTree", out var it)
-                && it.ValueKind == JsonValueKind.Array && it.EnumerateArray().Any(x => x.GetString() == k);
-            _libAll.Add(new UnitCard(k, url, _backend.LocalIconPath(url), nm, inTree));
-        }
+        _libAll = ReadCards(json);
         ApplyLibFilter();                 // 搜索框里的词在重新读库后依然生效
     }
 
@@ -1561,7 +1574,17 @@ public sealed partial class MainViewModel : ObservableObject
             dlg.InitialDirectory = Path.GetDirectoryName(_settings.LastPack);
 
         if (dlg.ShowDialog() != true) return;
-        await OpenPackPathAsync(dlg.FileName, open: true, asUnitPack: asUnitPack);
+        if (asUnitPack) await LoadUnitModAsync(dlg.FileName);
+        else await OpenPackPathAsync(dlg.FileName);
+    }
+
+    internal Task<bool> LoadUnitModAsync(string path)
+    {
+        if (_project is null) return OpenPackPathAsync(path, asUnitPack:true);
+        var full = ProjectStore.FullPath(_projectDir,path);
+        if (BaseMods.Any(p => ProjectStore.FullPath(_projectDir,p).Equals(full,StringComparison.OrdinalIgnoreCase)))
+            return ChangeModStackAsync(_ => {});
+        return AddAddonModAsync(full);
     }
 
     /// <summary>左侧文件树右键「在新画布中打开」。</summary>
@@ -1574,10 +1597,35 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>启动参数 --open-pack 用（多 pack 共存，不关上一个）。</summary>
     public Task OpenPackFromArgsAsync(string packPath) => OpenPackPathAsync(packPath);
 
+    private bool _selectingOpenedPack;
+    internal Func<Task>? PrepareOpeningCanvasAsync { get; set; }
+    internal bool PublishingOpenedPack { get; private set; }
+    internal Task<string> ReadCanvasAsync() => ReadCurrentAsync(_backend.BuildWarbandJson);
+    private void PublishPreparedCanvas()
+    {
+        PublishingOpenedPack = true;
+        try { PackOpened?.Invoke(); }
+        finally { PublishingOpenedPack = false; }
+    }
+
+    private async Task RefreshModViewsAsync(string? selectKey)
+    {
+        if (PackOpen && PrepareOpeningCanvasAsync is not null) await PrepareOpeningCanvasAsync();
+        RefreshMods(selectKey);
+        if (PackOpen) PublishPreparedCanvas();
+        if (ShowUnassignedUnits) _ = LoadLibraryAsync(null);
+    }
+    internal Func<string, string?> EnableCanvasIconHost()
+    {
+        _backend.UseCanvasIconHost = true;
+        return _backend.RegisteredIconPath;
+    }
+
     /// <summary>打开指定路径的 pack（「打开 Pack」和"启动时接着开上次的"都走这里）。</summary>
     private async Task<bool> OpenPackPathAsync(string packPath, bool open = true, bool asUnitPack = false)
     {
-        IsBusy = true;
+        var outerOpening = IsOpening;
+        IsOpening = true;
         try
         {
             Status = (asUnitPack ? "正在加载兵种包 " : "正在打开 ") + Path.GetFileName(packPath) + "…";
@@ -1595,18 +1643,25 @@ public sealed partial class MainViewModel : ObservableObject
             }
             if (asUnitPack)
             {
-                // 兵种包：只当参考 —— 不动画布、不进战帮树；刷新 mod 清单并**选中刚加载的这个**
-                RefreshMods(packPath);
-                if (ShowUnassignedUnits) _ = LoadLibraryAsync(null);
+                await RefreshModViewsAsync(packPath);
                 Raise(nameof(PackOpen));
                 var up = _backend.Packs.FirstOrDefault(p => (p.PackPath ?? "").Equals(packPath, StringComparison.OrdinalIgnoreCase));
                 Status = $"已加载兵种包 {Path.GetFileName(packPath)}（{up?.Files.Count ?? 0} 个文件）：" +
-                         "图标/中文名/兵种库都能读到它；画布和战帮树不动";
+                         "已刷新兵牌与中文名";
                 return true;
             }
+            if (PrepareOpeningCanvasAsync is not null)
+            {
+                Status = $"正在生成 {Path.GetFileName(packPath)} 的战帮画布与兵牌…";
+                await PrepareOpeningCanvasAsync();
+            }
             RebuildTree();
-            PackOpened?.Invoke();      // 画布要跟着换成这个包的数据
-            LoadUiAssets();            // 左下「UI 素材库」
+            var pack = _backend.Pack!;
+            _selectingOpenedPack = true;
+            try { ActiveCenterTab = EnsureCanvasTab(pack); }
+            finally { _selectingOpenedPack = false; }
+            PublishPreparedCanvas();
+            LoadUiAssets();            // 页签外观中的「本地素材库」
             RefreshPooledResources();  // 右上「成本工坊」的选择资源下拉（原版打底 + 本包覆盖）
             RefreshMods();             // 右上「mod 兵种」页的包清单 + 第一个包的兵种库
             if (ShowUnassignedUnits) _ = LoadLibraryAsync(null);
@@ -1614,8 +1669,6 @@ public sealed partial class MainViewModel : ObservableObject
             foreach (var c in new[] { SavePackCommand, SavePackAsCommand, ExportDiagnosticBundleCommand, ClosePackCommand,
                                       OpenPackCommand, OpenUnitPackCommand }) c.RaiseCanExecute();
 
-            var pack = _backend.Pack!;
-            ActiveCenterTab = EnsureCanvasTab(pack);      // 每个包一张画布，打开就切过去
             var war = pack.Files.Count(f => PackSession.IsWarbandRelated(f.Path));
             PackText = $"Pack：{pack.Info?.FileName ?? Path.GetFileName(packPath)}";
             Status = $"已打开：{pack.Files.Count} 个文件，其中战帮相关 {war} 个";
@@ -1628,7 +1681,7 @@ public sealed partial class MainViewModel : ObservableObject
             Status = "打开失败：" + e.Message;
             return false;
         }
-        finally { IsBusy = false; }
+        finally { IsOpening = outerOpening; }
     }
 
     /// <summary>这次编辑会动到的文件在树里标红（IsEdited）。</summary>
@@ -1698,7 +1751,8 @@ public sealed partial class MainViewModel : ObservableObject
                 if (edited.Count > 0) MarkEditedFiles(packRoot, edited);
             }
             packRoot.PackPath = session.PackPath;
-            foreach (var c in packRoot.Children) TagPack(c, session.PackPath);   // 子节点也记住自己属于哪个包
+            if (session.PackPath is { } ownerPath)
+                foreach (var c in packRoot.Children) TagPack(c, ownerPath);   // 子节点也记住自己属于哪个包
             if (projectRoot is not null) projectRoot.Children.Add(packRoot);
             else roots.Add(packRoot);
             FileLog.Write($"文件树：根「{packRoot.Name}」= {files.Count} 个数据表及界面文件");
@@ -1767,7 +1821,7 @@ public sealed partial class MainViewModel : ObservableObject
                 string.Equals(x.PackPath, ct.PackPath, StringComparison.OrdinalIgnoreCase));
             if (session is not null && !ReferenceEquals(session, _backend.Pack)) _backend.SwitchTo(session);
         }
-        var packPath = _backend.Pack.PackPath;
+        if (_backend.Pack.PackPath is not { Length: > 0 } packPath) { Status = "当前包没有可用路径，无法保存。"; return; }
         var fileName = System.IO.Path.GetFileName(packPath);
         // 工具自带的参考包：保存前明确警告（用户实测踩过：切到它之后点保存，自己的 mod 没动、"成本消失"）
         var ownWarn = fileName.Contains("WUU战帮升级", StringComparison.OrdinalIgnoreCase)

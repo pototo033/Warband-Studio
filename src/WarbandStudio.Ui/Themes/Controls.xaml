@@ -491,6 +491,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent">
                     <Path x:Name="Chevron" Data="M 0 0 L 4 4 L 0 8" Stroke="{DynamicResource AeBrush.TextMuted}"
                           StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                           HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -499,6 +500,7 @@
                             <RotateTransform Angle="0" />
                         </Path.RenderTransform>
                     </Path>
+                    </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Chevron" Property="RenderTransform">

@@ -114,7 +114,7 @@ public sealed partial class MainViewModel
             if (sel is not null) want.Insert(0, sel);
         }
         SyncFiltered(CostListShown, want);
-        if (keep.Length > 0 && _costId.Length == 0) { _costId = keep; Raise(nameof(CostId)); }   // 补回被 ComboBox 清掉的文字
+        if (!string.IsNullOrEmpty(keep) && string.IsNullOrEmpty(_costId)) { _costId = keep; Raise(nameof(CostId)); }   // 补回被 ComboBox 清掉的文字
     }
 
     private void FilterResList()
@@ -126,7 +126,7 @@ public sealed partial class MainViewModel
                                       || r.Key.IndexOf(t, StringComparison.OrdinalIgnoreCase) >= 0)
             .ToList();
         SyncFiltered(PooledResShown, want);
-        if (keep.Length > 0 && _costResText.Length == 0) { _costResText = keep; Raise(nameof(CostResText)); }
+        if (!string.IsNullOrEmpty(keep) && string.IsNullOrEmpty(_costResText)) { _costResText = keep; Raise(nameof(CostResText)); }
     }
 
     /// <summary>下拉里选中了一条成本 → 记下来（过滤时永远保留它，见 FilterCostList）。</summary>

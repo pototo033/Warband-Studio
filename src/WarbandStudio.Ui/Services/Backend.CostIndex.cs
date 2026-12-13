@@ -17,6 +17,7 @@ public sealed partial class Backend
     {
         var archive = _pack?.Archive;
         if (archive is null) return null;
+        if (_catalogSnapshot is not null) return CachedCostTable(name,keys,modOnly);
         var schema = GetSchema();
         var game = VanillaDbPackPath;
         var file = game is null ? null : new FileInfo(game);

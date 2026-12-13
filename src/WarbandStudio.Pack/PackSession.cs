@@ -8,6 +8,8 @@ namespace WarbandStudio.Pack;
 /// **读**走原生格式层（<see cref="PackArchive"/>：毫秒级、内存里、不起进程）；
 /// **写**暂时还走随包的 rpfm_cli（原生写回是下一步 M6）。
 /// </summary>
+public enum PackRole { Editable, BaseMod, AddonMod }
+
 public sealed class PackSession(RpfmCli? cli)
 {
     private readonly RpfmCli? _cli = cli;
@@ -24,7 +26,11 @@ public sealed class PackSession(RpfmCli? cli)
     /// "兵种包"（加载为兵种 mod）：只当**参考包**用 —— 它的 main_units / land_units / unit_variants / loc
     /// 会被并进图标与中文名的候选链、并出现在「mod 兵种」页；但它不当"当前包"（不占画布、不进战帮树、可读不可写）。
     /// </summary>
-    public bool IsUnitPack { get; set; }
+    public PackRole Role { get; set; } = PackRole.Editable;
+    public bool IsUnitPack { get => Role != PackRole.Editable; set => Role = value ? (Role == PackRole.Editable ? PackRole.AddonMod : Role) : PackRole.Editable; }
+    private bool _lazyReference;
+    public void OpenReference(string path, PackRole role)
+    { PackPath = Path.GetFullPath(path); Role = role; _lazyReference = true; Info = new ContainerInfo { FilePath = PackPath, FileName = Path.GetFileName(path) }; DisplayName = Info.FileName; }
 
     /// <summary>
     /// 战帮相关的表（用户给的清单 + 教程里的 Effect 连接表）。
@@ -71,11 +77,11 @@ public sealed class PackSession(RpfmCli? cli)
     }
     public ContainerInfo? Info { get; private set; }
     public IReadOnlyList<RFileInfo> Files => _files;
-    public bool IsOpen => _archive is not null;
+    public bool IsOpen => _archive is not null || _lazyReference;
     public IReadOnlyList<string> CompatibilityRecoveryNotes { get; private set; } = [];
 
     /// <summary>原生打开的包（读表用）。</summary>
-    public PackArchive? Archive => _archive;
+    public PackArchive? Archive => _archive ?? (_lazyReference && PackPath is not null ? _archive = DuplicateUpgradeArchive.OpenView(PackPath) : null);
     private Dictionary<string, byte[]>? _pendingTables;
     private HashSet<string>? _pendingRemovals;
     public bool SetPendingTables(IReadOnlyDictionary<string, byte[]> tables, IEnumerable<string>? removed = null)
@@ -130,6 +136,7 @@ public sealed class PackSession(RpfmCli? cli)
 
     private void Close()
     {
+        _lazyReference = false;
         _pendingTables = null;
         _pendingRemovals = null;
         CompatibilityRecoveryNotes = [];

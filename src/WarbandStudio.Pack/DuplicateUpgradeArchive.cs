@@ -85,7 +85,7 @@ public static class DuplicateUpgradeArchive
                         continue;
                     }
                     if (file.Equals(DuplicateUpgradeCompiler.UiPath, StringComparison.OrdinalIgnoreCase) &&
-                        state.Original is not null && state.Compiled is not null &&
+                        state.Original is not null && state.Compiled is not null && current is not null &&
                         DuplicateUpgradeUiRecovery.TryRebase(state.Original, state.Compiled, current, out var currentUi))
                     {
                         replacements[file] = currentUi;

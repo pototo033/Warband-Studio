@@ -1,0 +1,39 @@
+<Window x:Class="WarbandStudio.Ui.Views.NewWarbandPackDialog"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="新建战帮 Pack" Width="610" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+ Background="{DynamicResource AeBrush.Canvas}" Foreground="{DynamicResource AeBrush.TextPrimary}" FontFamily="{DynamicResource AppFont}">
+ <StackPanel Margin="22">
+  <TextBlock Text="新建战帮" FontWeight="SemiBold" FontSize="18" Foreground="{DynamicResource AeBrush.Gold}"/>
+  <TextBlock Text="Pack 文件名" Margin="0,14,0,5"/>
+  <TextBox x:Name="NameInput" Margin="0,0,0,12"/>
+  <Border Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,9">
+   <RadioButton x:Name="Vanilla" GroupName="Start" IsChecked="true" HorizontalContentAlignment="Stretch">
+    <StackPanel Width="480" Background="Transparent">
+     <TextBlock Text="① 原版起步 · 零模板（推荐）" FontSize="13" FontWeight="SemiBold"/>
+     <TextBlock Text="创建空包，直接浏览原版战帮树。仅修改的页面写入本包。" Margin="0,5,0,0" Style="{StaticResource AeText.Caption}"/>
+    </StackPanel>
+   </RadioButton>
+  </Border>
+  <Border Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,9">
+   <RadioButton x:Name="VanillaUi" GroupName="Start" IsChecked="false" HorizontalContentAlignment="Stretch">
+    <StackPanel Width="480" Background="Transparent">
+     <TextBlock Text="② 原版起步 + 本机纯净原版 UI" FontSize="13" FontWeight="SemiBold"/>
+     <TextBlock Text="从游戏 data/ui*.pack 提取原版界面，可直接新建自定义页签。" Margin="0,5,0,0" Style="{StaticResource AeText.Caption}"/>
+    </StackPanel>
+   </RadioButton>
+  </Border>
+  <Border Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,9">
+   <RadioButton x:Name="WuuTemplate" GroupName="Start" IsChecked="false" HorizontalContentAlignment="Stretch">
+    <StackPanel Width="480" Background="Transparent">
+     <TextBlock Text="③ WUU / WUF 模板起步" FontSize="13" FontWeight="SemiBold"/>
+     <TextBlock Text="使用内置全种族模板和配套界面。" Margin="0,5,0,0" Style="{StaticResource AeText.Caption}"/>
+    </StackPanel>
+   </RadioButton>
+  </Border>
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+   <Button Content="取消" IsCancel="True" Margin="0,0,8,0"/>
+   <Button Content="创建并打开" IsDefault="True" Style="{StaticResource AeButton.Primary}" Click="Create"/>
+  </StackPanel>
+ </StackPanel>
+</Window>

@@ -9,6 +9,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="WarbandStudio.Ui.Tests" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
   </ItemGroup>
 
@@ -21,6 +22,7 @@
     <!-- 产物名要干净：WarbandStudio.exe（默认会叫 WarbandStudio.Ui.exe） -->
     <AssemblyName>WarbandStudio</AssemblyName>
     <RootNamespace>WarbandStudio.Ui</RootNamespace>
+    <Version Condition="'$(Version)' == ''">$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\..\VERSION').Trim())</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -32,4 +34,9 @@
     <None Update="bundled\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- 本地 Release 也会直接启动。等所有依赖和资源复制完毕，再按实际输出重建清单。 -->
+  <Target Name="WriteStudioInstallationManifest" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true' and '$(UseAppHost)' == 'true'">
+    <Exec Command="powershell.exe -NoProfile -NonInteractive -File &quot;$(MSBuildProjectDirectory)\..\..\tools\write_installation_manifest.ps1&quot; -Directory &quot;$(TargetDir).&quot; -Version &quot;$(Version)&quot;" />
+  </Target>
 </Project>

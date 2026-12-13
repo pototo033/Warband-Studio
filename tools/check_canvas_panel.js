@@ -947,6 +947,7 @@ chk('拖转点松手 → adjustLink 带上 midOffset（源码级防回归）',
     /type: 'adjustLink', child: rec\.c, parent: rec\.p[\s\S]{0,120}midOffset/.test(SOURCE),
     '(看 mouseup 里转点手柄那段)');
 
+clear();
 console.log('㉒ 连线渲染：同对只画一条（防双线）+ 加粗透明命中线（v0.129）');
 vm.runInContext(`
   DATA = { groups: [ { unit_group: 'qa', x: 0, y: 0, category: 'PA', units: ['u1'] },
@@ -959,6 +960,7 @@ vm.runInContext(`
            openedTabs: [], newTabs: [], pageBg: {}, skin: {}, costKeys: [], routeList: [], diag: null };
   activePage = 'PA'; renderWarband(DATA);
 `, ctx);
+chk('渲染时同步当前页签',msgs().some(m=>m.type==='activeTabChanged' && m.category==='PA'),JSON.stringify(msgs()));
 chk('同一对的两条数据只画成一条线（防"拖动后两条线"）',
     vm.runInContext("LINKELS.length", ctx) === 1, vm.runInContext("LINKELS.length", ctx));
 chk('每条线有两条 path：加粗透明命中线(.hit) + 可见线（点线不用再精准对那 2px）',
@@ -996,16 +998,15 @@ console.log('㉔ 页签右键菜单：换图挪进来 + 从其他 mod 导入页�
 chk('工具栏不再有「换图」按钮（已经挪进页签右键菜单）',
     !byId['bTabArt'] && !!byId['tmArt'] && !!byId['tmImport'],
     'bTabArt=' + !!byId['bTabArt'] + ' tmArt=' + !!byId['tmArt'] + ' tmImport=' + !!byId['tmImport']);
-chk('右键菜单里的「换图…」→ 以被右键的那个页签为目标打开选图器',
-    (function () {
-      vm.runInContext(`DATA.modTabs = [{ pack: 'P1', name: '来源mod', tabs: ['AAA', 'BBB'] }];
-        activePage = 'XXX'; tmCategory = 'YYY';
-        document.getElementById('tmArt').onclick();`, ctx);
-      const t = byId['npTitle'].textContent;
-      return t.indexOf('YYY') >= 0 && vm.runInContext("npArt.bg", ctx) === '';
-    })(),
-    byId['npTitle'].textContent);
-vm.runInContext("hidePop('newPop')", ctx);
+clear();
+vm.runInContext("DATA.modTabs = [{pack:'P1',name:'来源mod',tabs:['AAA','BBB']}]; activePage='XXX'; tmCategory='YYY'; document.getElementById('tmArt').onclick()",ctx);
+chk('右键页签通知原生外观面板',last()?.type==='openTabAppearance' && last().category==='YYY',JSON.stringify(last()));
+clear();
+vm.runInContext("DATA.pages=['XXX','YYY']; switchPage('YYY')",ctx);
+chk('切换页签同步目标',msgs().some(m=>m.type==='activeTabChanged' && m.category==='YYY'),JSON.stringify(msgs()));
+clear();
+vm.runInContext("DATA.tabKeys=['EMPTY'];switchPage('EMPTY');",ctx);
+chk('面板可选仅 TWUI 声明的空页签',msgs().some(m=>m.type==='activeTabChanged' && m.category==='EMPTY'),JSON.stringify(msgs()));
 clear();
 chk('「从其他 mod 导入页签…」→ 弹出对话框，列出来源包和它的页签',
     vm.runInContext(`(function () {

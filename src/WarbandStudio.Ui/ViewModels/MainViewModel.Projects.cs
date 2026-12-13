@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
         _projectReferencesSuspended++;
         try { foreach (var session in _backend.Packs.ToArray()) await _backend.CloseSessionAsync(session); }
         finally { _projectReferencesSuspended--; }
+        await _backend.ConfigureProjectModsAsync(null,null);
         _activeCenterTab = null!;
         CenterTabs.Clear();
         Raise(nameof(ActiveCenterTab));
@@ -46,7 +47,8 @@ public sealed partial class MainViewModel
         var choice = AskSave?.Invoke(what, $"{edits} 处未导出（{packs} 个包）") ?? 1;
         if (choice == 2) { Status = "已取消"; return false; }
         if (choice == 0) return await SaveAllEditsAsync();
-        foreach (var s in _backend.Packs.ToList()) _backend.DiscardEditsOf(s.PackPath);
+        foreach (var s in _backend.Packs.ToList())
+                if (s.PackPath is { } path) _backend.DiscardEditsOf(path);
         return true;
     }
 
@@ -98,45 +100,57 @@ public sealed partial class MainViewModel
         return await OpenRecentProjectAsync(last);
     }
 
+    private static (ProjectInfo Info, HashSet<string> Valid, List<string> Failed, List<string> Restore)
+        ValidateProject(string dir, string prefix)
+    {
+        var info = ProjectStore.Ensure(dir, prefillKey: prefix);
+        var validPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var failedPacks = new List<string>();
+        var restorePacks = ProjectStore.SessionPacks(dir, info);
+        foreach (var relative in restorePacks)
+        {
+            var candidate = ProjectStore.FullPath(dir, relative);
+            if (!File.Exists(candidate)) continue;
+            try
+            {
+                // 先验证逻辑视图，保护当前工程；坏的兼容清单不应挡住同工程的其他包。
+                using var validation = DuplicateUpgradeArchive.OpenView(candidate);
+                validPacks.Add(candidate);
+            }
+            catch (Exception ex)
+            {
+                failedPacks.Add($"{Path.GetFileName(candidate)}：{ex.Message}");
+                FileLog.Write("工程包预检失败：" + candidate, ex);
+            }
+        }
+        // 旧工程只有识别清单且最后一个包已损坏时，仍允许选择一份健康的本工程包继续工作。
+        if (info.OpenPacks is null && validPacks.Count == 0 && failedPacks.Count > 0)
+            foreach (var relative in info.Packs.Except(restorePacks, StringComparer.OrdinalIgnoreCase))
+            {
+                var candidate = ProjectStore.FullPath(dir, relative);
+                if (!File.Exists(candidate) || !ProjectStore.SessionPacks(dir, new ProjectInfo { PackDir = info.PackDir, Packs = [relative] }).Any()) continue;
+                try { using var check = DuplicateUpgradeArchive.OpenView(candidate); validPacks.Add(candidate); restorePacks.Add(relative); break; }
+                catch (Exception ex) { failedPacks.Add($"{Path.GetFileName(candidate)}：{ex.Message}"); }
+            }
+        return (info, validPacks, failedPacks, restorePacks);
+    }
+
     private async Task<bool> OpenProjectAtAsync(string dir)
     {
+        if (IsOpening) return false;
+        IsOpening = true;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            Status = "正在检查工程和 Pack…";
             dir = Path.GetFullPath(dir);
             if (!ProjectStore.IsProject(dir))
             {
                 Status = "这个文件夹还不是工程（没有 project.json）——用「新建工程」，或菜单「从 Pack 打开工程」";
                 return false;
             }
-            var info = ProjectStore.Ensure(dir, prefillKey: _settings.GroupKeyPrefix);
-            var validPacks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var failedPacks = new List<string>();
-            var restorePacks = ProjectStore.SessionPacks(dir, info);
-            foreach (var relative in restorePacks)
-            {
-                var candidate = ProjectStore.FullPath(dir, relative);
-                if (!File.Exists(candidate)) continue;
-                try
-                {
-                    // 先验证逻辑视图，保护当前工程；坏的兼容清单不应挡住同工程的其他包。
-                    using var validation = DuplicateUpgradeArchive.OpenView(candidate);
-                    validPacks.Add(candidate);
-                }
-                catch (Exception ex)
-                {
-                    failedPacks.Add($"{Path.GetFileName(candidate)}：{ex.Message}");
-                    FileLog.Write("工程包预检失败：" + candidate, ex);
-                }
-            }
-            // 旧工程只有识别清单且最后一个包已损坏时，仍允许选择一份健康的本工程包继续工作。
-            if (info.OpenPacks is null && validPacks.Count == 0 && failedPacks.Count > 0)
-                foreach (var relative in info.Packs.Except(restorePacks, StringComparer.OrdinalIgnoreCase))
-                {
-                    var candidate = ProjectStore.FullPath(dir, relative);
-                    if (!File.Exists(candidate) || !ProjectStore.SessionPacks(dir, new ProjectInfo { PackDir = info.PackDir, Packs = [relative] }).Any()) continue;
-                    try { using var check = DuplicateUpgradeArchive.OpenView(candidate); validPacks.Add(candidate); restorePacks.Add(relative); break; }
-                    catch (Exception ex) { failedPacks.Add($"{Path.GetFileName(candidate)}：{ex.Message}"); }
-                }
+            var prefix = _settings.GroupKeyPrefix;
+            var (info, validPacks, failedPacks, restorePacks) = await Task.Run(() => ValidateProject(dir, prefix));
             if (validPacks.Count == 0 && failedPacks.Count > 0)
             {
                 Status = "工程未切换：没有可打开的包；" + string.Join("；", failedPacks);
@@ -150,6 +164,7 @@ public sealed partial class MainViewModel
             ProjectStore.TouchRecent(_settings.RecentProjects, dir);
             _settings.Save();
             PruneRecentProjects();
+            Status = "正在加载工程 MOD 缓存与兵种目录…";
             var references = await RestoreProjectReferencesAsync();
             // **按识别清单打开所有包**（工程目录里没被识别的包不自动开）；LastPack 放最后开 = 激活的画布
             var all = ProjectStore.PacksIn(dir);
@@ -185,6 +200,11 @@ public sealed partial class MainViewModel
             return true;
         }
         catch (Exception ex) { Status = "打开工程失败：" + ex.Message; FileLog.Write("打开工程失败", ex); return false; }
+        finally
+        {
+            IsOpening = false;
+            FileLog.Write($"工程打开流程耗时 {timer.ElapsedMilliseconds} ms");
+        }
     }
 
     /// <summary>「从 Pack 打开工程」：把**源 pack 复制**到工程的"生成 Pack 目录"再编辑（**源文件不动**），
@@ -324,7 +344,7 @@ public sealed partial class MainViewModel
     {
         var dirty = _backend.Packs.Where(s => _backend.EditCountOf(s.PackPath) > 0).ToList();
         foreach (var s in dirty)
-            if (!await SavePackByPathAsync(s.PackPath)) return false;
+            if (s.PackPath is not { } path || !await SavePackByPathAsync(path)) return false;
         RebuildTree();
         return true;
     }
@@ -409,7 +429,7 @@ public sealed partial class MainViewModel
         {
             var f = ProjectStore.FullPath(_projectDir, rel);
             if (f.Length == 0 || !File.Exists(f)) continue;
-            if (opened.Any(p => p.Equals(f, StringComparison.OrdinalIgnoreCase))) continue;
+            if (opened.Contains(f, StringComparer.OrdinalIgnoreCase)) continue;
             if (!await OpenPackPathAsync(f, open: true, asUnitPack: false)) return;
             n++;
         }

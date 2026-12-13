@@ -26,7 +26,7 @@ public static class FixTableNames
         }
         if (src is null) { Console.Error.WriteLine("用法: probe fix-table-names <pack> [out.pack] [--dry-run]"); return 1; }
         var inPlace = dest is null;
-        var outPath = inPlace ? src + ".saving" : dest;
+        var outPath = inPlace ? src + ".saving" : dest ?? throw new ArgumentNullException(nameof(dest));
 
         var repl = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
         var drops = new List<string>();

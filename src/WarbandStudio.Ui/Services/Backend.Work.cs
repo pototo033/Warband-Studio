@@ -26,7 +26,9 @@ public sealed partial class Backend
     private void RefreshSourceScope()
     {
         _factionCache = null; _referenceFactionCache = null; _factionEditStamp = null;
-        Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat(_pack is null ? [] : [_pack]));
+        Loc.CatalogText = _catalogSnapshot is null ? null : key => GetUnitCatalog(false).Localization.GetValueOrDefault(key);
+        Icons.CatalogUrl = _catalogSnapshot is null ? null : CatalogIconUrl;
+        if (_catalogSnapshot is null) Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat(_pack is null ? [] : [_pack]));
         _icons?.InvalidateSources();
         _landUnitByUnit = null;
         _costIndexArchive = null; _costTables.Clear(); _costListCache = null; _resourceListCache = null;

@@ -270,7 +270,7 @@
     <button id="snapOff" title="取消吸附（再点一次当前模式也能关）">关闭吸附</button>
   </span>
 
-  <span class="hint" id="barHint">左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl+拖牌到右边兵种库=删兵</span>
+  <span class="hint" id="barHint">左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl+拖牌到军械库=删兵</span>
 </div>
 <div id="rail">
   <div class="rtitle">页签</div>
@@ -404,7 +404,7 @@
     <button id="tmRename">重命名…</button>
     <button id="tmCopy">复制本页内容</button>
     <button id="tmPaste" disabled>粘贴到此页</button>
-    <button id="tmArt">换图…</button>
+    <button id="tmArt">页签外观 / 换图…</button>
     <button id="tmImport">从其他 mod 导入页签…</button>
     <button id="tmScope">应用到其他种族…</button>
     <button id="tmFactions">允许显示的派系 / 种族…</button>
@@ -773,7 +773,7 @@ function renderWarband(data) {
       bdg.className = 'bdg';
       d.appendChild(bdg);
       d.title = cn + '　' + u + '　坐标(' + x + ',' + y + ')' + (g.category ? '　页签 ' + g.category : '') +
-                '　（左键拖=移动，Ctrl+拖到右侧兵种库=删除）';
+                '　（左键拖=移动，Ctrl+拖到军械库=删除）';
       d._baseTitle = d.title;
       d.addEventListener('mousedown', e => {
         if (e.button !== 0) return;
@@ -1137,7 +1137,7 @@ function pickConnect(group, unit) {
   if (connectFrom.group === group) {                    // 点自己 = 取消
     connectFrom = null;
     for (const el of document.querySelectorAll('#tree .card')) el.classList.remove('conn');
-    document.getElementById('barHint').textContent = '左键拖牌 · 中键拖画面 · Ctrl+拖牌到右边兵种库=删兵';
+    document.getElementById('barHint').textContent = '左键拖牌 · 中键拖画面 · Ctrl+拖牌到军械库=删兵';
     return;
   }
   const base = GROUPS[connectFrom.group], target = GROUPS[group];
@@ -1399,7 +1399,7 @@ function setMode(m) {
 
   document.getElementById('barHint').textContent = m === 'connect'
     ? '连接：先点“要升级的组”，再点“升级后的组”'
-    : '左键拖牌 · 中键拖画面 · Ctrl+拖牌到右边兵种库=删兵';
+    : '左键拖牌 · 中键拖画面 · Ctrl+拖牌到军械库=删兵';
   syncLinkPick();
   connectFrom = null;
   for (const el of document.querySelectorAll('#tree .card')) el.classList.remove('conn');
@@ -1415,7 +1415,7 @@ function paintSnap() {
     document.getElementById(id).classList.toggle('on', snapOn && snapMode === m);
   document.getElementById('barHint').textContent = snapOn
     ? '吸附：' + (snapMode === 'x' ? '只对齐 X（50 网格）' : snapMode === 'y' ? '只对齐 Y（50 网格）' : 'X/Y 都对齐到 50 网格顶点')
-    : '左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl 点选/框选（按组）· Ctrl+拖牌到右边兵种库=删兵';
+    : '左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl 点选/框选（按组）· Ctrl+拖牌到军械库=删兵';
 }
 document.getElementById('bSnap').onclick = () => {
   const open = snapMenu.style.display !== 'none' && snapMenu.style.display !== '';
@@ -1440,6 +1440,13 @@ paintSnap();
 
 /* ───────────── 页签列 ───────────── */
 let activePage = null;
+function switchPage(value) {
+  pagePinned = true;
+  activePage = value;
+  buildRail(DATA.pages || []);
+  applyFilter();
+  applySkin();
+}
 function buildRail(pages) {
   const list = document.getElementById('railList');
   list.innerHTML = '';
@@ -1453,7 +1460,7 @@ function buildRail(pages) {
                    : (filterRace ? ((pageRaces[p] || []).indexOf(filterRace) >= 0 || scoped(p)) : true);
   const opened = DATA.openedTabs || [];
   const mine = (DATA.newTabs || []);
-  if (activePage && ![...(pages || []), ...opened, ...mine].includes(activePage)) {
+  if (activePage && ![...(pages || []), ...opened, ...mine, ...(DATA.tabKeys || [])].includes(activePage)) {
     activePage = null;
     pagePinned = false;
   }
@@ -1461,13 +1468,13 @@ function buildRail(pages) {
   for (const t of mine) if (shown.indexOf(t) < 0) shown = shown.concat([t]);
   for (const t of opened) if (shown.indexOf(t) < 0) shown = shown.concat([t]);
   // 移除最后一条授权后，当前编辑页签仍留在列表。
-  if (activePage && (pages || []).includes(activePage) && !shown.includes(activePage)) shown.push(activePage);
+  if (activePage && !shown.includes(activePage)) shown.push(activePage);
   const mk = (label, value, foreign) => {
     const b = document.createElement('div');
     b.className = 'rp' + ((activePage === value) ? ' on' : '') + (foreign ? ' foreign' : '');
     b.textContent = label;
     if (foreign) b.title = label + '：不属于当前种族/派系（里面的兵不写军事组授权，兵牌打黄标；可右键改军事组）';
-    b.onclick = () => { pagePinned = true; activePage = value; applyFilter(); applySkin(); buildRail(pages); };
+    b.onclick = () => switchPage(value);
     if (value) b.oncontextmenu = ev => {                 // 右键页签 → 小菜单（重命名 / 应用到其他种族）
       ev.preventDefault();
       tmCategory = value;
@@ -1499,6 +1506,7 @@ function buildRail(pages) {
   // **默认不进「全部」**：一打开就把所有页签的兵按各自坐标画在一起 → 全叠成一团（用户口径）。
   // 没人手动点过页签、当前又是"全部"时 → 自动切到第一个可见页签；想全览再自己点「全部」。
   if (!pagePinned && !activePage && shown.length > 0) activePage = shown[0];
+  report({ type: 'activeTabChanged', category: activePage });
   if (!filterRace && !filterFaction) mk('全部', null, false);
   for (const p of shown) mk(p, p, !isOurs(p));
   if (shown.length === 0 && filterRace)
@@ -1623,6 +1631,7 @@ function canvasFilterBy(msg) {
   if (best) activePage = best;
   buildRail(DATA.pages || []);
   applyFilter();
+  applySkin();
 }
 
 // 页签背景图 / UI 区素材（旧工坊那套背景 UI）
@@ -1728,7 +1737,7 @@ function paintMulti() {
     el.classList.toggle('msel', multiGroups.includes(el.dataset.group));
   const bar = document.getElementById('barHint');
   if (multiGroups.length === 0) {
-    bar.textContent = '左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl 点选/框选（按组）· Ctrl+拖牌到右边兵种库=删兵';
+    bar.textContent = '左键拖牌 · 中键拖画面 · 滚轮缩放 · Ctrl 点选/框选（按组）· Ctrl+拖牌到军械库=删兵';
     hidePop('multiPop');
     return;
   }
@@ -2506,9 +2515,8 @@ document.getElementById('artMenuDel').onclick = () => {
 };
 // 换图：目标 = 被右键的这个页签（不切换当前画布页签）
 document.getElementById('tmArt').onclick = () => {
-  npTargetCat = tmCategory;
   document.getElementById('tabMenu').classList.add('hidden');
-  openNewPop('art');
+  report({ type: 'openTabAppearance', category: tmCategory });
 };
 // 从其他已加载的 mod 导入页签
 document.getElementById('tmImport').onclick = () => {

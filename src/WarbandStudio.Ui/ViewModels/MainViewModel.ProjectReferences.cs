@@ -29,38 +29,14 @@ public sealed partial class MainViewModel
 
     private async Task<string> RestoreProjectReferencesAsync()
     {
-        if (_project is null || _project.ReferencePacks.Count == 0) return "";
-        var failures = new List<string>();
-        var loaded = 0;
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var writable = _project.Packs.Select(path => ProjectStore.FullPath(_projectDir, path)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        _projectReferencesSuspended++;
-        try
-        {
-            foreach (var saved in _project.ReferencePacks)
-            {
-                var path = ProjectStore.FullPath(_projectDir, saved);
-                if (!seen.Add(path.Length == 0 ? saved : path)) continue;
-                try
-                {
-                    if (!File.Exists(path)) throw new FileNotFoundException("路径不存在");
-                    if (writable.Contains(path)) throw new InvalidOperationException("同一路径已登记为可编辑 Pack，不重复加载为参考 mod");
-                    await _backend.OpenPackAsync(path, asUnitPack: true);
-                    loaded++;
-                }
-                catch (Exception ex)
-                {
-                    failures.Add($"{saved}：{ex.Message}");
-                    Services.FileLog.Write("自动加载工程参考 mod 失败：" + saved, ex);
-                }
-            }
-        }
-        finally { _projectReferencesSuspended--; }
+        if (_project is null) return "";
+        await _backend.ConfigureProjectModsAsync(_projectDir,_project);
+        Raise(nameof(ModCacheStatusText));
+        var saved=_project.BaseMods.Concat(_project.AddonMods).Select(p=>ProjectStore.FullPath(_projectDir,p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        var failures=saved.Where(p=>!_backend.Packs.Any(s=>s.IsUnitPack && string.Equals(s.PackPath,p,StringComparison.OrdinalIgnoreCase))).ToArray();
         RefreshMods();
-        var result = $"；自动加载 {loaded} 个参考 mod";
-        if (failures.Count > 0) result += $"，{failures.Count} 个未加载（路径记录保留）：" + string.Join("；", failures);
-        Services.FileLog.Write("工程参考 mod" + result);
-        return result;
+        if(saved.Length==0)return "";
+        return $"；自动加载 {saved.Length-failures.Length} 个参考 mod"+(failures.Length==0?"":$"，{failures.Length} 个未加载（路径记录保留）："+string.Join("；",failures));
     }
 
     public async Task UnloadReferenceModAsync(ModItem mod)

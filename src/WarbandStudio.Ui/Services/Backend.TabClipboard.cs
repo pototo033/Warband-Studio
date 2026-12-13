@@ -34,7 +34,8 @@ public sealed partial class Backend
     {
         lock(StateSync)
         {
-            RequireEditablePack(_pack?.PackPath??"");
+            var sourcePath = _pack?.PackPath ?? throw new InvalidOperationException("请先打开一个战帮 Pack。");
+            RequireEditablePack(sourcePath);
             var (bytes,snapshot)=ProjectTables();
             using var view=OpenCanvasSource(bytes,snapshot.RemoveFiles);
             var schema=GetSchema();
@@ -78,7 +79,7 @@ public sealed partial class Backend
             var links=Read(TabFileNaming.Links);Capture(links,r=>Internal(links!,r,"child_key","parent_key"));
             foreach(var table in new[]{CopyTech,CopyBuildings})
             {var t=Read(table);Capture(t,r=>routeKeys.Contains(PageCell(t!,r,"unit_upgrade")));}
-            _pageCopy=new(_pack.PackPath!,category,tables,groupKeys.Count,routeKeys.Count,skipped);
+            _pageCopy=new(sourcePath,category,tables,groupKeys.Count,routeKeys.Count,skipped);
             InvalidateCanvas();
             return $"已复制 {category}：{groupKeys.Count} 个组、{routeKeys.Count} 条页内升级；跳过 {skipped} 条跨页路线。到目标页签右键粘贴；不复制或补齐派系授权。";
         }

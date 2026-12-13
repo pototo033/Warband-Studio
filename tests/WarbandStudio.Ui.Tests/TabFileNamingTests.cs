@@ -69,7 +69,7 @@ public sealed partial class BackendSafetyTests
         state=JsonSerializer.Deserialize<RecoverySession>(json.ToJsonString(),UpdateRecovery.Json)!;
         var manifest=UpdateRecovery.Save(RecoveryRoot,RecoveryInstall,state);
         var loaded=UpdateRecovery.LoadPending(RecoveryRoot,RecoveryInstall)!;
-        var saved=Assert.Single(loaded.Session.Packs.Where(p=>p.OriginalPath==path));var restored=UpdateRecovery.ResolvePack(loaded,saved,out var copy);
+        var saved=Assert.Single(loaded.Session.Packs, p=>p.OriginalPath==path);var restored=UpdateRecovery.ResolvePack(loaded,saved,out var copy);
         _backend.RestoreUpdatePack(saved,restored,copy);
         Assert.DoesNotContain(_backend.Pack!.Files,p=>p.Path.EndsWith("Yukino_Upgrade_EMPB",StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(_backend.Edits.TableReplacements.Keys,p=>p.EndsWith("Yukino_Upgrade_EMPB",StringComparison.OrdinalIgnoreCase));

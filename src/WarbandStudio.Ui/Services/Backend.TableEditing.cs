@@ -21,7 +21,7 @@ public sealed partial class Backend
     }
     private void CommitTables(Dictionary<string, byte[]> bytes, WarbandEdits previous)
     {
-        var next = new WarbandEdits { ProjectKey = previous.ProjectKey };
+        var next = new WarbandEdits { ProjectKey = previous.ProjectKey, KeepArtBackup = previous.KeepArtBackup };
         foreach (var (path, data) in bytes) next.TableReplacements[path] = data;
         next.RemoveFiles.AddRange(previous.RemoveFiles);
         next.OpenedTabs.AddRange(previous.OpenedTabs);

@@ -23,6 +23,7 @@ namespace WarbandStudio.Packfile;
 public sealed class PackArchive : IDisposable
 {
     private readonly FileStream _stream;
+    private readonly Microsoft.Win32.SafeHandles.SafeFileHandle _readHandle;
     private readonly Dictionary<string, PackEntry> _byPath;
     private IReadOnlyDictionary<string, byte[]> _overlay = new Dictionary<string, byte[]>();
 
@@ -58,6 +59,9 @@ public sealed class PackArchive : IDisposable
         Dependencies = dependencies;
         Entries = entries;
         DataStart = entries.Count > 0 ? entries[0].Offset : stream.Position;
+        // 第一次获取 SafeFileHandle 会回退索引预读缓冲区的流位置。
+        // 在会话交给并发读者前完成一次，句柄仍由 _stream 负责释放。
+        _readHandle = stream.SafeFileHandle;
         _byPath = new Dictionary<string, PackEntry>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in entries) _byPath[e.Path] = e;
     }
@@ -173,7 +177,7 @@ public sealed class PackArchive : IDisposable
         while (read < buf.Length)
         {
             // 后台派系/兵种库与画布并发读取，不能共用可变的流位置。
-            var n = RandomAccess.Read(_stream.SafeFileHandle, buf.AsSpan(read), entry.Offset + read);
+            var n = RandomAccess.Read(_readHandle, buf.AsSpan(read), entry.Offset + read);
             if (n <= 0) throw new EndOfStreamException($"读 {entry.Path} 时数据提前结束。");
             read += n;
         }

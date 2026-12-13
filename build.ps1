@@ -38,26 +38,31 @@ $Target = Join-Path $RelDir "WarbandStudio_v$Version"
 # 版本号用 [version] 解析（0.13 → 次版本 +1 = 0.14）。不要用 double：
 # "0.10" 会被当成 0.1，递增和排序都会乱（0.9 反而比 0.13 大）
 # 递增走**第三段**（v1.3.1 → v1.3.2）；只有两段（= 刚推送过的发布号）就先补成 .1
-while (Test-Path $Target) {
+while (!$NoPublish -and (Test-Path $Target)) {
     $v = [version]$Version
     $Version = if ($v.Build -ge 0) { "$($v.Major).$($v.Minor).$($v.Build + 1)" } else { "$($v.Major).$($v.Minor).1" }
     $Target = Join-Path $RelDir "WarbandStudio_v$Version"
     Write-Host "[=] 版本号被占用，改到 v$Version" -ForegroundColor Yellow
 }
-if (-not $DryRun) {
+if (-not $DryRun -and -not $NoPublish) {
     Set-Content -Path (Join-Path $Root "VERSION") -Value $Version -Encoding ascii
 }
 
-Write-Host "[=] 构建 WarbandStudio v$Version（self-contained win-x64）" -ForegroundColor Cyan
+if ($NoPublish) {
+    Write-Host "[=] 本地 Release 构建 WarbandStudio v$Version" -ForegroundColor Cyan
+    Write-Host "    产物    : $(Join-Path $Root 'src\WarbandStudio.Ui\bin\Release\net10.0-windows\WarbandStudio.exe')"
+} else {
+    Write-Host "[=] 构建 WarbandStudio v$Version（self-contained win-x64）" -ForegroundColor Cyan
+    Write-Host "    产物    : $Target"
+}
 Write-Host "    dotnet  : $Dotnet"
-Write-Host "    产物    : $Target"
 
 # ── 构建 ──────────────────────────────────────────────────
 Push-Location $Root
 try {
     if ($NoPublish) {
         if ($DryRun) { Write-Host "    [dry] 会跑 dotnet build" ; return }
-        & $Dotnet build "WarbandStudio.slnx" -c Release -m:1 -nr:false -v q
+        & $Dotnet build "WarbandStudio.slnx" -c Release -m:1 -nr:false -v q -p:Version=$Version
         if ($LASTEXITCODE -ne 0) { throw "构建失败（exit $LASTEXITCODE）" }
         Write-Host "[✓] 编译通过（未产出发布目录）" -ForegroundColor Green
         return
@@ -73,13 +78,8 @@ try {
             -p:Version=$Version `
             -o $Target -m:1 -nr:false -v q
         if ($LASTEXITCODE -ne 0) { throw "发布失败（exit $LASTEXITCODE）" }
-        $repoFile = Join-Path $Root "GITHUB_REPO.txt"
-    if (Test-Path $repoFile) {
-        $repo = ((Get-Content $repoFile -Raw) -split "`n" | Where-Object { $_ -and -not $_.StartsWith("#") } | Select-Object -First 1)
-        if ($repo) { Set-Content -Path (Join-Path $Target "update_repo.txt") -Value $repo.Trim() -Encoding ascii }
-    }
-    & (Join-Path $Root 'tools/write_installation_manifest.ps1') -Directory $Target -Version $Version
-    Write-Host "[✓] 发布完成：$Target" -ForegroundColor Green
+        & (Join-Path $Root 'tools/write_installation_manifest.ps1') -Directory $Target -Version $Version
+        Write-Host "[✓] 发布完成：$Target" -ForegroundColor Green
     }
 
     # ── 保留最近 $Keep 个版本 ─────────────────────────────

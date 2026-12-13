@@ -14,6 +14,7 @@ namespace WarbandStudio.Ui.Services;
 /// </summary>
 public sealed partial class IconResolver(AppSettings settings, Func<Schema> getSchema, Action<string>? log)
 {
+    public Func<string,string?>? CatalogUrl { get; set; }
     public string CacheDir { get; } = DerivedCache.Root("iconcache");
 
     public string? AssetIconsDir { get; } = new[]
@@ -34,6 +35,7 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
     /// </summary>
     private readonly Dictionary<string, List<List<string>>> _candidateTiers = new(StringComparer.OrdinalIgnoreCase);
     private PackArchive? _archive;
+    private ILookup<string, (PackArchive Pack, string Path)>? _packCards;
     private int _extraPrepared = -1;
     private bool _prepared;
 
@@ -65,11 +67,12 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
     }
     public void InvalidateSources()
     {
-        lock (_gate) { _prepared = false; _archive = null; _cache.Clear(); _candidateTiers.Clear(); }
+        lock (_gate) { _prepared = false; _archive = null; _packCards = null; _cache.Clear(); _candidateTiers.Clear(); }
     }
 
     public void Prepare(PackArchive pack)
     {
+        if (CatalogUrl is not null) return;
         // 和 Url 抢同一批共享状态（_candidateTiers / _cache / _archive）——后台的兵种库刷新可能还在跑，
         // "切包时清空候选表"不能和"读候选表"并行（图标并发那一批一起修的）
         lock (_gate) PrepareCore(pack);
@@ -79,6 +82,7 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
     {
         if (_prepared && ReferenceEquals(_archive, pack) && _extraPrepared == _extraPacks.Length) return;
         _archive = pack;
+        _packCards = null;
         _prepared = true;
         _extraPrepared = _extraPacks.Length;
         _candidateTiers.Clear();
@@ -125,20 +129,23 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
                         if (!l.Contains(c)) l.Add(c);
                     }
             }
-            if (mainT is not null && landT is not null)
+            if (mainT is not null)
             {
                 var mu = Col(mainT, "unit");
                 var ml = Col(mainT, "land_unit");
-                var lk = Col(landT, "land_unit");
-                if (lk < 0) lk = TableFiles.FindKeyColumn(landT);
-                var li = Col(landT, "icon", "icon_name", "card", "unit_card");
-                if (mu >= 0 && ml >= 0 && lk >= 0)
+                var lk = landT is null ? -1 : Col(landT, "land_unit", "key");
+                if (lk < 0 && landT is not null) lk = TableFiles.FindKeyColumn(landT);
+                var li = landT is null ? -1 : Col(landT, "icon", "icon_name", "card", "unit_card");
+                if (mu >= 0 && ml >= 0)
                 {
                     var iconByLand = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                    foreach (var row in landT.Rows)
+                    if (landT is not null && lk >= 0)
                     {
-                        var k = row[lk].ToTsv();
-                        if (k.Length > 0) iconByLand[k] = li >= 0 ? row[li].ToTsv() : "";
+                        foreach (var row in landT.Rows)
+                        {
+                            var k = row[lk].ToTsv();
+                            if (k.Length > 0) iconByLand[k] = li >= 0 ? row[li].ToTsv() : "";
+                        }
                     }
                     foreach (var row in mainT.Rows)
                     {
@@ -218,8 +225,8 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
         var source = sourcePath ?? _archive?.FilePath ?? settings.GameDir ?? "";
         var info = File.Exists(source) ? new FileInfo(source) : null;
         var stamp = source.ToLowerInvariant() + ":" + info?.Length + ":" + info?.LastWriteTimeUtc.Ticks;
-        var token = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp)))[..12];
-        return Path.Combine(CacheDir, unit + "@" + token + "_" + safe + ".png");
+        var token = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(stamp+"|"+unit+"|"+cand)))[..32];
+        return Path.Combine(CacheDir, token + "_" + safe[..Math.Min(safe.Length,60)] + ".png");
     }
 
     /// <summary>
@@ -281,6 +288,7 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
     /// <summary>拿到兵种的卡图 url（缓存目录里没有就现抽一张）；找不到返回 null。</summary>
     public string? Url(string unit, bool countMiss = true)
     {
+        if (CatalogUrl is not null) return CatalogUrl(unit);
         lock (_gate) return UrlCore(unit, countMiss);
     }
 
@@ -291,9 +299,11 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
         Directory.CreateDirectory(CacheDir);
 
         var tiers = _candidateTiers.TryGetValue(unit, out var tl) ? tl : [[unit]];
-        var packList = new[] { _archive }.Concat(_extraPacks).Where(p => p is not null).ToArray();
+        _packCards ??= new[] { _archive }.Concat(_extraPacks).OfType<PackArchive>()
+            .SelectMany(p => p.VisibleEntries.Where(e => UnitCatalogService.IsCardImage(e.Path)).Select(e => (Pack:p, Path:e.Path)))
+            .OrderBy(x => x.Path.StartsWith("ui/units/infopics/", StringComparison.OrdinalIgnoreCase))
+            .ToLookup(x => Path.GetFileNameWithoutExtension(x.Path), StringComparer.OrdinalIgnoreCase);
         var index = GameIconIndex();
-        GameIconIndex();      // 确保立绘索引也建好
 
         // **层优先**：第 1 层（unit_variants.unit_card）在所有包 + 游戏里都找不到，才进第 2 层。
         // 每层先搜"打开/已加载的包"（本 mod / 兵种 mod 自己的图），再搜游戏包（units/icons，退 units/infopics）。
@@ -304,11 +314,10 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
                 for (var k = 0; k <= 4; k++)
                 {
                     var cand = k == 0 ? n : n + "_" + k;
-                    foreach (var p in packList)
+                    if (k > 0 && _candidateTiers.ContainsKey(cand)) continue;
+                    foreach (var (p, inner) in _packCards[cand])
                     {
-                        var hit = p!.VisibleEntries.FirstOrDefault(e =>
-                            e.Path.EndsWith("/" + cand + ".png", StringComparison.OrdinalIgnoreCase)
-                            && e.Path.Contains("units/icons", StringComparison.OrdinalIgnoreCase));
+                        var hit = p.Find(inner);
                         if (hit is null) continue;
                         var f = CacheFile(unit, cand, p.FilePath);            // 缓存名带候选 → 换候选自然失效
                         try
@@ -318,7 +327,7 @@ public sealed partial class IconResolver(AppSettings settings, Func<Schema> getS
                             NoteSource(unit, cand, f);
                             return _cache[unit] = IconUrlOfFile(f);
                         }
-                        catch { }
+                        catch (Exception ex) { log?.Invoke($"未能提取兵牌 {unit} · {inner} · {ex.Message}"); }
                     }
                     if (Try(index, cand, unit, out var url)) return url;
                     if (Try(_gameInfopics!, cand, unit, out var url2)) return url2;

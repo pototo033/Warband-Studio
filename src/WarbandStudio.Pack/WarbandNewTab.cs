@@ -372,11 +372,13 @@ public static class WarbandNewTab
     {
         start = end = -1;
         if (from < 0) from = 0;
-        var m = Regex.Match(text[from..], "name=\"" + Regex.Escape(name) + "\"", RegexOptions.IgnoreCase);
+        // 原版在 states 前还有同名的 state_uniqueguid 以及 <khorne_authority>。
+        // 标签与 name 必须在同一个起始标记内匹配，不能从属性向前搜索前缀。
+        var tag = Regex.Escape(name);
+        var m = Regex.Match(text[from..], $"""<{tag}(?=\s)[^>]*?\sname="{tag}"[^>]*?(?<!/)>""",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (!m.Success) return null;
-        var at = from + m.Index;
-        var open = text.LastIndexOf("<" + name, at, StringComparison.OrdinalIgnoreCase);
-        if (open < 0) return null;
+        var open = from + m.Index;
         var close = text.IndexOf("</" + name + ">", open, StringComparison.OrdinalIgnoreCase);
         if (close < 0) return null;
         start = open;

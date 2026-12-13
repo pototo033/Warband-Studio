@@ -1,3 +1,6 @@
+using WarbandStudio.Ui.Services;
+using System.Text.Json;
+
 namespace WarbandStudio.Ui.ViewModels;
 
 /// <summary>
@@ -52,7 +55,42 @@ public sealed class UnitCard(string key, string? url, string? iconFile, string? 
     /// <summary>中文名（loc 里没有就退回 key）</summary>
     public string Name { get; } = string.IsNullOrWhiteSpace(name) ? key : name!;
 
-    /// <summary>已经在画布上了（兵种库里显示成灰的，避免重复入树）。</summary>
+    public string CasteGroup { get; init; } = "other";
+    public string CasteLabel { get; init; } = "其他";
+    public int Tier { get; init; }
+    public int RecruitmentCost { get; init; }
+    public int UpkeepCost { get; init; }
+    public bool IsRoR { get; init; }
+    public bool IsCharacter { get; init; }
+    public bool IsMonstrous { get; init; }
+    public UnitSourceLayer SourceLayer { get; init; }
+    public string SourcePackName { get; init; } = "";
+    public string[] OverriddenFields { get; init; } = [];
+    public string TierBadge => Tier > 0 ? $"T{Tier}" : "";
+    public string SourceBadge => SourceLayer switch {
+        UnitSourceLayer.BaseModified or UnitSourceLayer.AddonModified => "改",
+        UnitSourceLayer.BaseAdded => "新", UnitSourceLayer.AddonAdded => "扩",
+        UnitSourceLayer.CurrentPack => "本", _ => "" };
+    public string SourceBadgeKind => SourceBadge switch {
+        "改" => "Gold", "新" => "Blue", "扩" => "Purple", "本" => "Green", _ => "" };
+    public string RichToolTip => $"{Name}\n{Key}\n{CasteLabel}  {TierBadge}  招募 {RecruitmentCost}  维护 {UpkeepCost}\n来源 {SourcePackName}"
+        + (OverriddenFields.Length == 0 ? "" : $"\n◆ 相对原版已改写：{string.Join("、", OverriddenFields)}");
+
+    internal static UnitCard FromLibrary(JsonElement root, string key, string? url, string? icon, string? name, bool inTree)
+    {
+        if (!root.TryGetProperty("unitMeta", out var all) || !all.TryGetProperty(key, out var m))
+            return new(key, url, icon, name, inTree);
+        string Text(string field) => m.GetProperty(field).GetString() ?? "";
+        return new(key, url, icon, name, inTree) {
+            CasteGroup = Text("casteGroup"), CasteLabel = Text("casteLabel"),
+            Tier = m.GetProperty("tier").GetInt32(), RecruitmentCost = m.GetProperty("cost").GetInt32(),
+            UpkeepCost = m.GetProperty("upkeep").GetInt32(), IsCharacter = m.GetProperty("isCharacter").GetBoolean(),
+            IsRoR = m.GetProperty("isRoR").GetBoolean(), IsMonstrous = m.GetProperty("isMonstrous").GetBoolean(),
+            SourceLayer = Enum.Parse<UnitSourceLayer>(Text("sourceLayer")), SourcePackName = Text("sourcePack"),
+            OverriddenFields = m.GetProperty("overriddenFields").Deserialize<string[]>() ?? []
+        };
+    }
+
     private bool _inTree = inTree;
     public bool InTree { get => _inTree; internal set => Set(ref _inTree, value); }
 
@@ -73,6 +111,7 @@ public sealed class UiAssetItem(string kind, string name, string file, string ur
     public long Size { get; } = size;
     /// <summary>预览用**缓存里的副本**（不绑素材库原文件：WPF 的 Image 会把原文件锁住 → 删不掉/改不了名）。</summary>
     public string PreviewFile { get; } = previewFile.Length > 0 ? previewFile : file;
+    public string Usage => SizeText;
     public string GroupLabel => Services.Backend.UiKindLabel(Kind);
     public string SizeText => Size >= 1024 ? $"{Size / 1024.0:0.#} KB" : $"{Size} B";
     public string Tip => $"{Name}\n{GroupLabel}　{SizeText}\n写进包时：{PackPath}\n右键：「添加到当前包」/「复制写进包时的路径」/「从素材库移除」";

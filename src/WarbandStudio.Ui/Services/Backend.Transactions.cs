@@ -11,6 +11,7 @@ public sealed partial class Backend
     {
         lock (StateSync)
         {
+            if (_pack?.IsUnitPack == true) throw new InvalidOperationException("基底/扩展 MOD 为只读参考，不能暂存编辑。");
             if (_editDepth > 0) return action();
             _editDepth++;
             var key = Key;

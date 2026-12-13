@@ -18,6 +18,9 @@ public sealed class AppSettings
     /// <summary>使用教程是否已经放过一遍（第一次打开自动放；工具栏/全局选项里可以再看）。</summary>
     public bool TourDone { get; set; }
 
+    /// <summary>上次确认不再自动显示的更新说明，与跳过软件更新相互独立。</summary>
+    public string LastSeenWhatsNew { get; set; } = "";
+
     /// <summary>备份文件夹（保存写回原包时，原文件备份到这里；空 = 默认 %APPDATA%\WarbandStudioackups）。</summary>
     public string BackupDir { get; set; } = "";
 

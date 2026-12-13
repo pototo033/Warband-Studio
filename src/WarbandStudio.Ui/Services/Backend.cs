@@ -18,6 +18,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     internal object StateSync { get; } = new();
     private RpfmCli? _cli;
     private Schema? _schema;
+    private string _schemaStamp="";
     private readonly List<PackSession> _packs = [];
     private PackSession? _pack;
 
@@ -672,6 +673,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>新建页签（整套克隆：hierarchy 节点 + holder_tab + button_toggle_tab + 背景面板/条目，见 WarbandNewTab）。</summary>
     public void NewTab(string key, string donor, string? bgSource = null, string? btnSource = null, string? fileName = null)
     {
+        EnsureVanillaTwuiInCurrentPack();
+        EnsureVanillaDonorArt(donor);
         if(fileName is not null) Edits.TabFileNames[key]=TabFileBindings.Validate(fileName);
         // 目标名按页签 key（twui 按这个名字找图）；素材库里的**文件名保持不动**（库是共享的，改名会互相覆盖）
         var bg = string.IsNullOrWhiteSpace(bgSource) ? null : PreserveArt(EffectiveArt(bgSource) ?? throw new FileNotFoundException("找不到页签背景来源：" + bgSource));
@@ -828,7 +831,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>
     /// 导入素材（**第一次重命名**）：复制进本地素材库，并按类型改成中性名字
     /// `background_images_new_added&lt;N&gt;.png` / `button_upgrade_new_added&lt;N&gt;.png`（N 取第一个空号，不覆盖已有的）。
-    /// 用到某个页签上时再做第二次重命名（<see cref="CanonicalizeArt"/>）。
+    /// 页签外观直接复制内容，不改动素材库里的源图。
     /// </summary>
     public int ImportUiAssets(IEnumerable<string> files, string kind)
     {
@@ -847,7 +850,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                 // 这个名字以前被"移除"过（记在 removed.txt）→ 划掉它，不然列表会跳过（用户实测：导入成功但看不到）
                 DropRemovedName(Path.GetFileName(target));
                 Log?.Invoke($"素材库导入：{Path.GetFileName(f)} → {Path.GetFileName(target)}（{UiKindLabel(kind)}；" +
-                            "用到页签上时会自动改成 <前缀><页签key>.png）");
+                            "可在页签外观中直接应用）");
                 n++;
             }
             catch (Exception ex) { Log?.Invoke($"素材库导入失败 {Path.GetFileName(f)}：{ex.Message}"); }
@@ -1192,7 +1195,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         }
         Edits.FileReplacements.Add((target, PreserveArt(File.ReadAllBytes(a.File))));
         InvalidateCanvas();
-        Log?.Invoke($"UI 素材：{a.Name} → {target}（自动命名带内容指纹 @{fp}；要用到页签上走「换图」，那一步才按页签 key 命名）　待导出");
+        Log?.Invoke($"UI 素材：{a.Name} → {target}（自动命名带内容指纹 @{fp}；仅入包，未换图）　待导出");
         return target;
     }
 
@@ -1260,7 +1263,13 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         var pack = _pack?.Archive;
         if (_tabArtMap is not null && ReferenceEquals(_tabArtPack, pack)) return _tabArtMap;
         _tabArtPack = pack;
-        return _tabArtMap = TwuiTabs.Parse(TwuiText());
+        var xml = TwuiText();
+        if (xml == null && pack != null && !HasWarbandUi)
+        {
+            try { xml = System.Text.Encoding.UTF8.GetString(ReadVanillaTwui()); }
+            catch (IOException) { /* 游戏目录不可用时仍允许打开工程。 */ }
+        }
+        return _tabArtMap = TwuiTabs.Parse(xml);
     }
 
     /// <summary>有**待导出改名**时，包里还是旧 key（改名导出时才落盘）→ 解析要按旧 key 找。</summary>
@@ -1587,7 +1596,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             // 来源 = 包里**另一张、内容不同**的背景图（内容相同会被 SameArt 跳过，测不到东西）
             var targetBytes = pack.Find(TwuiTabs.SkinDir + targetName) is { } te ? pack.ReadDecoded(te) : null;
             string? src = null; byte[]? srcBytes = null;
-            foreach (var n in bgFiles.Where(n => !n.Equals(targetName, StringComparison.OrdinalIgnoreCase)))
+            foreach (var n in bgFiles.Where(n => !string.Equals(n, targetName, StringComparison.OrdinalIgnoreCase)))
             {
                 if (pack.Find(TwuiTabs.SkinDir + n) is not { } e2) continue;
                 var b2 = pack.ReadDecoded(e2);
@@ -1743,6 +1752,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>图标 url（http://icons.local/…）→ WPF 能读的本地文件路径（兵种库列表用）。</summary>
     public string? LocalIconPath(string? url)
     {
+        if (url is not null && _catalogIconPaths.TryGetValue(url, out var catalogPath)) return catalogPath;
+
         if (string.IsNullOrWhiteSpace(url)) return null;
         const string prefix = "http://icons.local/";
         if (!url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return null;
@@ -1942,11 +1953,14 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     {
         lock (StateSync)
         {
-        if (_schema is not null) return _schema;
         var path = RpfmCli.LocateSchema()
                    ?? throw new FileNotFoundException("找不到 schema_wh3.ron —— 发布包里应在 schemas\\ 目录下。");
+        var file = new FileInfo(path);
+        var stamp = file.FullName+"|"+file.Length+"|"+file.LastWriteTimeUtc.Ticks;
+        if (_schema is not null && stamp==_schemaStamp) return _schema;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         _schema = Schema.Load(path);
+        _schemaStamp=stamp;
         sw.Stop();
         Log?.Invoke($"schema 载入：{_schema.Definitions.Count} 张表（{sw.ElapsedMilliseconds} ms）");
         return _schema;
@@ -2003,6 +2017,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         var full = Path.GetFullPath(packPath);
         var session = _packs.FirstOrDefault(x =>
             string.Equals(x.PackPath, full, StringComparison.OrdinalIgnoreCase));
+        if (!asUnitPack && session?.IsUnitPack == true) throw new InvalidOperationException("基底/扩展 MOD 为只读参考，请导入副本后编辑。");
         if (session is null)
         {
             session = new PackSession(null);
@@ -2058,6 +2073,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     private void PrepareIcons(PackArchive pack)
     {
+        if (_catalogSnapshot is not null) { Icons.CatalogUrl = CatalogIconUrl; return; }
+
         Icons.SetExtraPacks(_packs.Where(s => s.IsUnitPack).Select(s => s.Archive).Where(a => a is not null && !ReferenceEquals(a, pack))!);
         Icons.Prepare(pack);                 // 注意别写成 PrepareIcons(pack)（自我递归 = 栈溢出闪退，v0.133 踩过）
     }
@@ -2177,7 +2194,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             _landUnitByUnit = null; _costIndexArchive = null; _costTables.Clear();
             _costListCache = null; _resourceListCache = null; _milGroups = null; _raceMilGroups = null;
             _icons?.InvalidateSources();
-            Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat([_pack]));
+            if (_catalogSnapshot is null) Loc.SetSources(_packs.Where(s => s.IsUnitPack && !ReferenceEquals(s, _pack)).Concat([_pack]));
         }
         _rev++;
         var factionStamp = (_pack?.PackPath ?? "") + "|" + (_pack?.Archive is { } archive ? System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(archive) : 0)
@@ -2200,6 +2217,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     public async Task<string> SaveInPlaceAsync(PackSession? target = null)
     {
         target ??= _pack ?? throw new InvalidOperationException("先打开一个包。");
+        if (target.IsUnitPack) throw new InvalidOperationException("基底/扩展 MOD 为只读参考，不能覆盖保存。");
         await _gate.WaitAsync();
         try
         {
@@ -2228,7 +2246,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
                     RefreshSourceScope();
                     throw new IOException($"保存未完成，原包路径和编辑仍保留；临时文件：{temp}", ex);
                 }
-                _editsByPack[path] = new WarbandEdits();
+                _editsByPack[path] = new WarbandEdits { KeepArtBackup = snapshot.KeepArtBackup };
                 _undoByPack.Remove(path);
                 _redoByPack.Remove(path);
                 var project = target.ProjectDirectory ?? ProjectStore.ProjectDirOfPack(path);
@@ -2326,6 +2344,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     public string BuildWarbandJson()
     {
+        if (_catalogSnapshot is not null) _ = GetUnitCatalog();
         using var iconBatch = Icons.BeginBatch();
         var session = _pack ?? throw new InvalidOperationException("先打开一个 pack。");
         var cacheKey = session.PackPath + "|" + _rev;
@@ -2684,6 +2703,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         void Emit(string g, int x, int y, string cat)
         {
             if (!emitted.Add(g)) return;
+            cat = CurrentArtCategory(cat);
             var units = unitsByGroup.TryGetValue(g, out var list) ? list : [];
             var arr = new System.Text.Json.Nodes.JsonArray();
             var races = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -2884,7 +2904,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         var skins = Skins(session.Archive, session.PackPath);
         // 页签的图**按 twui 里实际引用的文件名**抽（改名会带 _N、老遗留可能不是 key）——
         // 按约定名抽的话，改名过的页签画布上显示的是另一个文件的内容（用户实测"工坊显示的不是我要的图"）
-        var pageArt = pages.Select(p => p!.GetValue<string>())
+        var artKeys = AppearanceTabs(TabKeysOf(pack));
+        var pageArt = pages.Select(p => p!.GetValue<string>()).Concat(artKeys).Distinct(StringComparer.OrdinalIgnoreCase)
                            .Where(c => !string.IsNullOrWhiteSpace(c))
                            .Select(c => (Cat: c,
                                          Bg: Path.GetFileName(ArtInnerOf("background_images_", c)),
@@ -2897,16 +2918,14 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             pageArtName[cat] = new System.Text.Json.Nodes.JsonObject { ["bg"] = bg, ["btn"] = btn };
         jso["pageArtName"] = pageArtName;
         var pageBg = new System.Text.Json.Nodes.JsonObject();
-        foreach (var p in pages)
+        foreach (var (cat, _, _) in pageArt)
         {
-            var cat = p!.GetValue<string>();
             if (skins.Background(cat) is { } bg) pageBg[cat] = bg;
         }
         // 每个页签当前的**按钮图**也给页面：换图对话框要显示"现在这张"，而不是只写「跟母版一样」
         var pageBtn = new System.Text.Json.Nodes.JsonObject();
-        foreach (var p in pages)
+        foreach (var (cat, _, _) in pageArt)
         {
-            var cat = p!.GetValue<string>();
             if (skins.Button(cat) is { } btn) pageBtn[cat] = btn;
         }
         jso["pageBtn"] = pageBtn;
@@ -3021,7 +3040,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
         jso["costKeys"] = costArr;
         // 画布的升级对话框也要能看出"这些成本属于哪个包"（多画布时最容易看错包 —— 用户实测"文件里有、这里没有"）
         jso["packName"] = session.Info?.FileName ?? Path.GetFileName(session.PackPath);
-        jso["tabKeys"] = ToJsonArray(TabKeys());
+        jso["tabKeys"] = ToJsonArray(artKeys);
         // 页签右键「从其他 mod 导入页签…」的来源：别的已加载包 + 它们的页签
         try
         {
@@ -3061,7 +3080,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             skin.Select(kv => new KeyValuePair<string, System.Text.Json.Nodes.JsonNode?>(kv.Key, kv.Value)));
 
         Log?.Invoke($"画布数据：{groups.Count} 组 / {unitsByGroup.Count} 组有兵 / 卡图命中 " +
-                    $"{Icons.FromPack + Icons.FromGame + Icons.FromBundled}（包内 {Icons.FromPack}，游戏 {Icons.FromGame}，随附 {Icons.FromBundled}，缺 {Icons.Missing}）" +
+                    (Icons.CatalogUrl is not null ? $"{icons.Count}（工程 MOD 栈）" :
+                    $"{Icons.FromPack + Icons.FromGame + Icons.FromBundled}（包内 {Icons.FromPack}，游戏 {Icons.FromGame}，随附 {Icons.FromBundled}，缺 {Icons.Missing}）") +
                     (notes.Count > 0 ? "；" + string.Join("；", notes) : ""));
         if (posHisto.Count > 0)
             Log?.Invoke("连线出入口分布（子→父）：" + string.Join("，", posHisto.Select(kv => kv.Key + " " + kv.Value + " 条")));
@@ -3106,6 +3126,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     private string? UnitName(string mainKey, string landUnit)
     {
+        if (_catalogSnapshot is not null && GetUnitCatalog(false).Units.TryGetValue(mainKey, out var catalogUnit)) return catalogUnit.DisplayName;
+
         string? Try(string u) => u.Length == 0
             ? null
             : Loc.Text("land_units_onscreen_name_" + u) ?? Loc.Text("land_units_onscreen_name_" + u + "_driver");
@@ -3176,8 +3198,9 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>右下：兵种库（实时读 DB、按派系分类）。faction 传派系 key、或 "race:种族"；空 = 全部兵。</summary>
     public string BuildUnitLibraryJson(string? faction, bool unassigned = false)
     {
-        var pack = _pack?.Archive ?? throw new InvalidOperationException("先打开一个 pack。");
-        PrepareIcons(pack);
+        var pack = _pack?.Archive;
+        if(pack is null && _catalogSnapshot is null)throw new InvalidOperationException("先打开一个工程或 pack。");
+        if(pack is not null)PrepareIcons(pack);
         var library = LoadFactions(includeReferences: unassigned);
         if (unassigned) return UnitsLibraryJson("未分配归属", library.Unassigned, library.LandByUnit);
         var factions = library.Factions;
@@ -3215,6 +3238,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>把一串兵做成"兵种库"JSON（图标 / 中文名 / 已在画布上）——种族页和 mod 兵种页共用。</summary>
     private string UnitsLibraryJson(string label, List<string> units, IReadOnlyDictionary<string, string>? landByUnit = null)
     {
+        using var iconBatch = Icons.BeginBatch();
         var arr = new System.Text.Json.Nodes.JsonArray();
         var icons = new System.Text.Json.Nodes.JsonObject();
         var names = new System.Text.Json.Nodes.JsonObject();
@@ -3235,6 +3259,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
             ["icons"] = icons,
             ["names"] = names,
             ["inTree"] = inTreeArr,
+            ["unitMeta"] = CatalogMetadata(units),
         }.ToJsonString();
     }
 
@@ -3244,6 +3269,9 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     public List<(string Path, string Name)> ModUnitTables(string packPath)
     {
+        if (_catalogSnapshot is not null) return _catalogSnapshot.ModTables.Keys.Where(k=>k.StartsWith(packPath+"|",StringComparison.OrdinalIgnoreCase))
+            .Select(k=>k[(packPath.Length+1)..]).Select(p=>(p,Path.GetFileName(p))).ToList();
+
         var list = new List<(string, string)>();
         try
         {
@@ -3262,7 +3290,7 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// 「mod 兵种」页列哪些：**只列明确"加载为兵种 mod"的包**（用户口径：不要自动把带兵的战帮包塞进来）。
     /// </summary>
     public List<(string Key, string Name)> OpenMods() =>
-        _packs.Where(s => s.IsUnitPack && !IsOwnBundledPack(s))
+        _packs.Where(s => s.Role == PackRole.AddonMod && !IsOwnBundledPack(s))
               .Select(s => (s.PackPath ?? s.DisplayName, s.DisplayName)).ToList();
 
     /// <summary>
@@ -3381,6 +3409,13 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     public string BuildModUnitLibraryJson(string packPath, string? tablePath = null, string? race = null)
     {
+        if (_catalogSnapshot is not null) {
+            var catalog=GetUnitCatalog();
+            var keys = tablePath is null ? catalog.Units.Values.Where(u=>u.DefinedInPacks.Contains(packPath,StringComparer.OrdinalIgnoreCase)).Select(u=>u.Key)
+                : _catalogSnapshot.ModTables.GetValueOrDefault(packPath+"|"+tablePath,[]);
+            return UnitsLibraryJson(Path.GetFileName(packPath),keys.Where(k => catalog.Units.TryGetValue(k, out var unit) && (string.IsNullOrWhiteSpace(race) || unit.Races.Contains(race, StringComparer.OrdinalIgnoreCase))).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        }
+
         var session = _packs.FirstOrDefault(s => string.Equals(s.PackPath, packPath, StringComparison.OrdinalIgnoreCase));
         var pack = session?.Archive ?? throw new InvalidOperationException("先打开一个 pack。");
         PrepareIcons(pack);
@@ -3480,6 +3515,9 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// <summary>main_units key → land_units key（兵种名/兵种类别都要走这一步）。</summary>
     private string LandOf(string mainKey)
     {
+        // 画布、兵种库入口已经核对过来源。逐张兵牌查名字时不要重复枚举整个游戏 data 目录。
+        if (_catalogSnapshot is not null) return GetUnitCatalog(false).Units.GetValueOrDefault(mainKey)?.LandUnit ?? "";
+
         if (_landUnitByUnit is not null) return _landUnitByUnit.TryGetValue(mainKey, out var lu) ? lu : "";
         _landUnitByUnit = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
@@ -3535,6 +3573,12 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     public (Dictionary<string, MilGroupInfo> ByFaction, Dictionary<string, List<string>> ByRace) MilGroups()
     {
+        if (_catalogSnapshot is not null) {
+            var f = GetUnitCatalog().Factions.Where(IsRegularFaction).ToList();
+            return (f.ToDictionary(x=>x.Key,x=>new MilGroupInfo(x.Key,x.Race,x.MilitaryGroup,!x.Legendary),StringComparer.OrdinalIgnoreCase),
+                f.GroupBy(x=>x.Race,StringComparer.OrdinalIgnoreCase).ToDictionary(g=>g.Key,g=>g.Select(x=>x.MilitaryGroup).Where(x=>x.Length>0).Distinct().ToList(),StringComparer.OrdinalIgnoreCase));
+        }
+
         if (_milGroups is not null && _raceMilGroups is not null) return (_milGroups, _raceMilGroups);
         var byFac = new Dictionary<string, MilGroupInfo>(StringComparer.OrdinalIgnoreCase);
         var byRace = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
@@ -3625,6 +3669,8 @@ public sealed partial class Backend(AppSettings settings, Func<string, RpfmDiagn
     /// </summary>
     private FactionLibrary LoadFactions(bool includeReferences = false)
     {
+        if (_catalogSnapshot is not null) return CatalogFactions(includeReferences);
+
         var cached = includeReferences ? _referenceFactionCache : _factionCache;
         if (cached is not null) return cached;
         var pack = _pack?.Archive;

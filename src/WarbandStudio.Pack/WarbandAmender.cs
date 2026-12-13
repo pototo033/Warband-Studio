@@ -749,26 +749,33 @@ public static partial class WarbandAmender
             var prev = CurrentBytes(pack, repl, target);
             if (prev is not null && !(prev.Length == data.Length && prev.AsSpan().SequenceEqual(data)))
             {
-                var slash = target.LastIndexOfAny(['/', (char)92]);
-                var dirPart = slash >= 0 ? target[..(slash + 1)] : "";
-                var file = slash >= 0 ? target[(slash + 1)..] : target;
-                var hasPng = file.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
-                var stem = hasPng ? file[..^4] : file;
-                var ext = hasPng ? ".png" : "";
-                var parked = "";
-                for (var k = 1; k <= 99; k++)
+                if (!e.KeepArtBackup && target.StartsWith(TwuiTabs.SkinDir, StringComparison.OrdinalIgnoreCase)
+                    && target.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+                    notes.Add($"换图：{target} 已直接替换旧图（按设置未保留 _1 副本）");
+                else
                 {
-                    var cand = $"{dirPart}{stem}_{k}{ext}";
-                    if (CurrentBytes(pack, repl, cand) is null
-                        && !e.RemoveFiles.Contains(cand, StringComparer.OrdinalIgnoreCase)) { parked = cand; break; }
+                    var slash = target.LastIndexOfAny(['/', (char)92]);
+                    var dirPart = slash >= 0 ? target[..(slash + 1)] : "";
+                    var file = slash >= 0 ? target[(slash + 1)..] : target;
+                    var hasPng = file.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+                    var stem = hasPng ? file[..^4] : file;
+                    var ext = hasPng ? ".png" : "";
+                    var parked = "";
+                    for (var k = 1; k <= 99; k++)
+                    {
+                        var cand = $"{dirPart}{stem}_{k}{ext}";
+                        if (CurrentBytes(pack, repl, cand) is null
+                            && !resolved.Any(x => x.Target.Equals(cand, StringComparison.OrdinalIgnoreCase))
+                            && !e.RemoveFiles.Contains(cand, StringComparer.OrdinalIgnoreCase)) { parked = cand; break; }
+                    }
+                    if (parked.Length > 0)
+                    {
+                        repl[parked] = prev;
+                        changed++;
+                        notes.Add($"换图：旧图保留为 {Path.GetFileName(parked)}（{file} 的原内容没丢，以后在「换图」里还能选回来）");
+                    }
+                    else notes.Add($"换图：{stem}_1..99 都被占着 → 这张旧图只能直接覆盖（{file}）");
                 }
-                if (parked.Length > 0)
-                {
-                    repl[parked] = prev;
-                    changed++;
-                    notes.Add($"换图：旧图保留为 {Path.GetFileName(parked)}（{file} 的原内容没丢，以后在「换图」里还能选回来）");
-                }
-                else notes.Add($"换图：{stem}_1..99 都被占着 → 这张旧图只能直接覆盖（{file}）");
             }
             repl[target] = data;
             changed++;
@@ -1090,7 +1097,7 @@ public static partial class WarbandAmender
             foreach (var (key, donor, bgSrc, btnSrc) in e.NewTabs)
             {
                 var r = WarbandNewTab.Build(pack, key, donor, repl, notes, bgSrc, btnSrc);
-                if (!r.Ok) { notes.Add($"新建页签 {key} 失败：{r.Error}"); continue; }
+                if (!r.Ok) throw new InvalidDataException($"新建页签 {key} 失败：{r.Error}");
                 // 新建后又换图：克隆母版不能覆盖后来的换图意图。
                 foreach (var item in resolved.Where(x => x.Target.Equals(TwuiTabs.SkinDir + TwuiTabs.ConventionName("background_images_", key), StringComparison.OrdinalIgnoreCase)
                     || x.Target.Equals(TwuiTabs.SkinDir + TwuiTabs.ConventionName("button_upgrade_", key), StringComparison.OrdinalIgnoreCase)))

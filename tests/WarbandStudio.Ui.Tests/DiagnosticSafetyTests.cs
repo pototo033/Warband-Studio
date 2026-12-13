@@ -119,7 +119,7 @@ public sealed partial class BackendSafetyTests
         var extracted = Path.Combine(_root, "extracted"); ZipFile.ExtractToDirectory(bundle, extracted);
         var state = DiagnosticBundle.ReadExtracted(extracted);
         Assert.Equal(2, state.Packs.Count); Assert.True(File.Exists(Path.Combine(extracted, "logs", "app.log")));
-        var active = Assert.Single(state.Packs.Where(p => !p.IsUnitPack));
+        var active = Assert.Single(state.Packs, p => !p.IsUnitPack);
         Assert.Single(active.Edits.AddExclusive); Assert.Single(active.Undo); Assert.Single(active.Redo);
         Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(active.Edits.FileReplacements.Single().Source));
         await using var replay = new Backend(_settings, ValidateFixturePack);

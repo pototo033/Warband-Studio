@@ -15,6 +15,7 @@ public partial class WarbandCanvas : UserControl
 {
     /// <summary>画布上的一次编辑（原始 JSON，交给 VM 落成"待导出"记录）。</summary>
     public event Action<string>? EditRequested;
+    internal Func<string, string?>? ResolveProjectIcon { get; set; }
 
     private bool _ready;
     private bool _initializing;
@@ -56,6 +57,35 @@ public partial class WarbandCanvas : UserControl
             var environment=await CoreWebView2Environment.CreateAsync(userDataFolder:Services.DerivedCache.Root("webview"));
             Services.FileLog.Write("画布缓存环境："+environment.UserDataFolder);
             await View.EnsureCoreWebView2Async(environment);
+            View.CoreWebView2.AddWebResourceRequestedFilter("http://catalog.local/*", CoreWebView2WebResourceContext.Image);
+            View.CoreWebView2.WebResourceRequested += async (_, request) =>
+            {
+                try
+                {
+                    // 只接受后台登记过的完整 URL，不把网页请求拼成工程文件路径。
+                    var path = ResolveProjectIcon?.Invoke(request.Request.Uri);
+                    using var deferral = request.GetDeferral();
+                    if (path != null)
+                    {
+                        try
+                        {
+                            var png = new MemoryStream(await File.ReadAllBytesAsync(path), writable: false);
+                            request.Response = environment.CreateWebResourceResponse(png, 200, "OK", "Content-Type: image/png");
+                            return;
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            Services.FileLog.Write("兵牌缓存读取失败", ex);
+                        }
+                    }
+                    request.Response = environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+                {
+                    // 读图尚未结束时关闭窗口，WebView2 可能已释放。
+                    Services.FileLog.Write("画布兵牌请求已中止", ex);
+                }
+            };
             View.CoreWebView2.NavigationStarting += (_, _) => _ready = false;
             View.CoreWebView2.NavigationCompleted += (_, navigation) =>
             {
@@ -174,5 +204,13 @@ public partial class WarbandCanvas : UserControl
             try { await View.ExecuteScriptAsync("canvasAddUnit(" + payload + ")"); }
             catch (Exception e) { Services.FileLog.Write("画布加兵失败", e); }
         });
+    }
+
+    public async Task SelectAppearancePageAsync(string category)
+    {
+        if (!_ready) return;
+        var value = System.Text.Json.JsonSerializer.Serialize(category);
+        try { await View.ExecuteScriptAsync($"switchPage({value})"); }
+        catch (Exception ex) { Services.FileLog.Write("同步外观页签失败", ex); }
     }
 }

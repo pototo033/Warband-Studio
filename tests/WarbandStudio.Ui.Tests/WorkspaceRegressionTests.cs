@@ -28,15 +28,15 @@ public sealed partial class BackendSafetyTests
             File.Copy(second, Path.Combine(project, "packs", "unrecognized_export.pack"));
             Assert.True(await first.Vm.NewProjectAsync(other));
             Assert.True(await first.Vm.OpenProjectAsync(project));
-            Assert.Single(first.Backend.Packs.Where(pack => !pack.IsUnitPack));
+            Assert.Single(first.Backend.Packs, pack => !pack.IsUnitPack);
         }
         var next = AiFixture(); await using var lifetime = next.Session;
         Assert.True(await next.Vm.OpenProjectAsync(project));
-        Assert.Single(next.Backend.Packs.Where(pack => !pack.IsUnitPack));
+        Assert.Single(next.Backend.Packs, pack => !pack.IsUnitPack);
         await next.Vm.CloseTabAsync(Assert.Single(next.Vm.CenterTabs.OfType<CanvasTab>()));
         Assert.Empty(ProjectStore.Load(project).OpenPacks!);
         Assert.True(await next.Vm.OpenProjectAsync(project));
-        Assert.Empty(next.Backend.Packs.Where(pack => !pack.IsUnitPack));
+        Assert.DoesNotContain(next.Backend.Packs, pack => !pack.IsUnitPack);
         Assert.True(next.Vm.IsWelcomeVisible);
     }
 

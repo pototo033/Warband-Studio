@@ -10,7 +10,7 @@ public sealed partial class IconResolver
     {
         lock (_gate) { _batchDepth++; return new Batch(this); }
     }
-    private byte[]? ReadGameBytes(string path, string inner)
+    internal byte[]? ReadGameBytes(string path, string inner)
     {
         lock (_gate)
         {

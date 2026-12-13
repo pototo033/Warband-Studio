@@ -26,7 +26,11 @@ public sealed class ProjectInfo
     public List<string>? OpenPacks { get; set; }
 
     /// <summary>本工程加载的兵种参考 mod：工程内用相对路径，外部用绝对路径；只记录路径、不复制包。</summary>
-    public List<string> ReferencePacks { get; set; } = [];
+    public List<string> ReferencePacks { get => AddonMods; set => AddonMods = value ?? []; }
+    public List<string> BaseMods { get; set; } = [];
+    public List<string> AddonMods { get; set; } = [];
+    public List<string> MergedAddonMods { get; set; } = [];
+    public string ArmoryDockMode { get; set; } = "Bottom";
 
     public string Created { get; set; } = "";
 }
@@ -90,6 +94,10 @@ public static class ProjectStore
             var info = JsonSerializer.Deserialize<ProjectInfo>(json) ?? throw new InvalidDataException("工程配置为空。");
             info.ReferencePacks ??= [];
             using var document = JsonDocument.Parse(json);
+            info.BaseMods ??= []; info.AddonMods ??= []; info.MergedAddonMods ??= [];
+            if (!document.RootElement.TryGetProperty(nameof(ProjectInfo.AddonMods), out _))
+                info.AddonMods = [.. info.ReferencePacks];
+            info.ReferencePacks = [.. info.AddonMods];
             // 只迁移没有识别清单字段的旧格式；用户主动清空清单后不能被 LastPack 加回来。
             if (!document.RootElement.TryGetProperty(nameof(ProjectInfo.Packs), out _) && !string.IsNullOrWhiteSpace(info.LastPack))
                 AddPack(info, RelPath(dir, FullPath(dir, info.LastPack)));
@@ -128,6 +136,37 @@ public static class ProjectStore
     }
 
     public static string HistoryDirOf(string projectDir) => Path.Combine(projectDir, HistoryDir);
+    public static string CacheDirOf(string projectDir) => Path.Combine(projectDir, ".cache");
+
+    private static bool AddMod(List<string> list, string dir, string path)
+    {
+        var full = FullPath(dir, path);
+        if (full.Length == 0 || list.Any(p => FullPath(dir, p).Equals(full, StringComparison.OrdinalIgnoreCase))) return false;
+        var relative = RelPath(dir, full);
+        list.Add(relative.StartsWith("../", StringComparison.Ordinal) ? full.Replace('\\', '/') : relative);
+        return true;
+    }
+    private static bool RemoveMod(List<string> list, string dir, string path) =>
+        list.RemoveAll(p => FullPath(dir, p).Equals(FullPath(dir, path), StringComparison.OrdinalIgnoreCase)) > 0;
+    private static bool MoveMod(List<string> list, string dir, string path, int index)
+    {
+        var at = list.FindIndex(p => FullPath(dir, p).Equals(FullPath(dir, path), StringComparison.OrdinalIgnoreCase));
+        if (at < 0 || index < 0 || index >= list.Count || at == index) return false;
+        var item = list[at]; list.RemoveAt(at); list.Insert(index, item); return true;
+    }
+    public static bool AddBaseMod(ProjectInfo p, string dir, string path)
+    { var removed=RemoveAddonMod(p,dir,path);var added=AddMod(p.BaseMods,dir,path);return removed||added; }
+    public static bool RemoveBaseMod(ProjectInfo p, string dir, string path) => RemoveMod(p.BaseMods, dir, path);
+    public static bool MoveBaseMod(ProjectInfo p, string dir, string path, int index) => MoveMod(p.BaseMods, dir, path, index);
+    public static bool AddAddonMod(ProjectInfo p, string dir, string path)
+    { var removed=RemoveMod(p.BaseMods,dir,path);var changed = AddMod(p.AddonMods, dir, path); p.ReferencePacks = [.. p.AddonMods]; return removed||changed; }
+    public static bool RemoveAddonMod(ProjectInfo p, string dir, string path)
+    { var changed = RemoveMod(p.AddonMods, dir, path); RemoveMod(p.MergedAddonMods, dir, path); p.ReferencePacks = [.. p.AddonMods]; return changed; }
+    public static bool MoveAddonMod(ProjectInfo p, string dir, string path, int index)
+    { var changed = MoveMod(p.AddonMods, dir, path, index); p.ReferencePacks = [.. p.AddonMods]; return changed; }
+    public static bool SetAddonMerged(ProjectInfo p, string dir, string path, bool merged) =>
+        merged && p.AddonMods.Any(x => FullPath(dir, x).Equals(FullPath(dir, path), StringComparison.OrdinalIgnoreCase))
+            ? AddMod(p.MergedAddonMods, dir, path) : RemoveMod(p.MergedAddonMods, dir, path);
 
     /// <summary>工程目录下的 .pack（按名字排序；old/ 里的不算）。</summary>
     public static List<string> PacksIn(string projectDir)
@@ -135,6 +174,8 @@ public static class ProjectStore
         try
         {
             var dir = PackDirOf(projectDir);
+            var boundary = Path.GetFullPath(CacheDirOf(projectDir)).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            if ((Path.GetFullPath(dir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar).StartsWith(boundary, StringComparison.OrdinalIgnoreCase)) return [];
             var list = Directory.Exists(dir) ? Directory.GetFiles(dir, "*.pack").ToList() : [];
             if (list.Count == 0
                 && !Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar)
@@ -197,17 +238,15 @@ public static class ProjectStore
     /// <summary>参考包在工程内才用相对路径，避免工程搬家时改变外部创意工坊或 data 路径。</summary>
     public static bool AddReferencePack(ProjectInfo info, string projectDir, string packPath)
     {
-        var full = FullPath(projectDir, packPath);
-        if (full.Length == 0 || info.ReferencePacks.Any(path => FullPath(projectDir, path).Equals(full, StringComparison.OrdinalIgnoreCase))) return false;
-        var boundary = Path.GetFullPath(projectDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-        info.ReferencePacks.Add(full.StartsWith(boundary, StringComparison.OrdinalIgnoreCase) ? RelPath(projectDir, full) : full.Replace('\\', '/'));
-        return true;
+        if(info.BaseMods.Any(p=>FullPath(projectDir,p).Equals(FullPath(projectDir,packPath),StringComparison.OrdinalIgnoreCase)))return false;
+        foreach (var old in info.ReferencePacks) AddMod(info.AddonMods, projectDir, old);
+        return AddAddonMod(info, projectDir, packPath);
     }
 
     public static bool RemoveReferencePack(ProjectInfo info, string projectDir, string packPath)
     {
-        var full = FullPath(projectDir, packPath);
-        return full.Length > 0 && info.ReferencePacks.RemoveAll(path => FullPath(projectDir, path).Equals(full, StringComparison.OrdinalIgnoreCase)) > 0;
+        foreach (var old in info.ReferencePacks) AddMod(info.AddonMods, projectDir, old);
+        return RemoveAddonMod(info, projectDir, packPath);
     }
 
     /// <summary>把一个包备份进 `old/`（**用 .pack 后缀**，直接拷出来就能当包用），返回备份路径；

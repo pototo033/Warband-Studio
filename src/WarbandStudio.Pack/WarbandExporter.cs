@@ -274,6 +274,8 @@ public static class WarbandExporter
         // 重复兵兼容统一在最终逻辑表上运行，覆盖表视图、拖拽、拆合组等所有编辑入口。
         var logicalBytes = new Dictionary<string, byte[]>(edits?.TableReplacements ?? new Dictionary<string, byte[]>(), StringComparer.OrdinalIgnoreCase);
         foreach (var (file, bytes) in replacements) logicalBytes[file] = bytes;
+        using (var featureView = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, edits?.RemoveFiles))
+            WarbandCultureFeatures.Apply(featureView, vanilla, schema, referencePacks, logicalBytes, notes);
         using var authored = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, edits?.RemoveFiles);
         using var sourceBytes = PackArchive.Open(packPath);
         var choices = DuplicateUpgradeArchive.Read(sourceBytes)?.Choices ?? new Dictionary<string,string>();

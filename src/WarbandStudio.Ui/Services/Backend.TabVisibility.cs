@@ -39,6 +39,7 @@ public sealed partial class Backend
     public void SetTabVisibility(string category, IEnumerable<string> factions, IEnumerable<string>? races, bool? excluded = null)
     {
         if (string.IsNullOrWhiteSpace(category)) throw new ArgumentException("请先选择页签。");
+        EnsureVanillaTwuiInCurrentPack();
         var selected = TabFactionVisibility.Normalize(factions);
         var selectedRaces = races is null ? null : TabFactionVisibility.Normalize(races);
         // 先确认已有配置能读取，避免损坏配置被当作不限派系覆盖掉。

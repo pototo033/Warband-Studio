@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Reflection;
 using WarbandStudio.Ui.Services;
 using WarbandStudio.Ui.ViewModels;
@@ -142,23 +143,44 @@ public sealed partial class BackendSafetyTests
         Assert.Equal(-11, links.Single(r => r.Resource == "extra").Amount);
     });
 
-    private static Task OnCostPickerSta(Func<Task> action)
+    // Application.Shutdown permanently disables ShowDialog in the entire testhost.
+    private static readonly Lazy<Task<Dispatcher>> WpfHost = new(() =>
     {
-        var done=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread=new Thread(()=>
+        var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
         {
-            var dispatcher=Dispatcher.CurrentDispatcher;
-            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
-            dispatcher.BeginInvoke(new Action(async ()=>
+            try
             {
-                try { await action();done.SetResult(); }
-                catch(Exception ex) { done.SetException(ex); }
-                finally { dispatcher.BeginInvokeShutdown(DispatcherPriority.Background); }
-            }));
-            Dispatcher.Run();
-        }) { IsBackground=true };
-        thread.SetApartmentState(ApartmentState.STA);thread.Start();
-        return done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+                var dispatcher = Dispatcher.CurrentDispatcher;
+                SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
+                var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                foreach (var name in new[] { "Tokens", "Controls", "Workspace" })
+                    app.Resources.MergedDictionaries.Add(new ResourceDictionary {
+                        Source = new Uri($"/WarbandStudio;component/Themes/{name}.xaml", UriKind.Relative) });
+                app.Resources["BoolToVisibility"] = new BooleanToVisibilityConverter();
+                ready.SetResult(dispatcher);
+                Dispatcher.Run();
+            }
+            catch (Exception ex) { ready.TrySetException(ex); }
+        }) { IsBackground = true, Name = "WarbandStudio.Tests.Wpf" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task;
+    });
+
+    private static async Task OnCostPickerSta(Func<Task> action)
+    {
+        var dispatcher = await WpfHost.Value;
+        await dispatcher.InvokeAsync(async () =>
+        {
+            var windows = Application.Current.Windows.Cast<Window>().ToHashSet();
+            try { await action(); }
+            finally
+            {
+                foreach (var w in Application.Current.Windows.Cast<Window>().Except(windows).ToArray())
+                    w.Close();
+            }
+        }).Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(60));
     }
 
     [Fact]

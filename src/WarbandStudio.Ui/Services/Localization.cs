@@ -11,6 +11,7 @@ namespace WarbandStudio.Ui.Services;
 /// </summary>
 public sealed class Localization(AppSettings settings, Action<string>? log)
 {
+    public Func<string,string?>? CatalogText { get; set; }
     private Dictionary<string, string>? _map;
     private Dictionary<string, string>? _baseMap;
     private readonly Dictionary<string, Dictionary<string, string>> _layers = new(StringComparer.OrdinalIgnoreCase);
@@ -59,6 +60,7 @@ public sealed class Localization(AppSettings settings, Action<string>? log)
     /// <summary>键 → 显示名；查不到返回 null（调用方自己退回显示 Key）。</summary>
     public string? Text(string key)
     {
+        if (CatalogText is not null) return CatalogText(key);
         if (string.IsNullOrWhiteSpace(key)) return null;
         var map = Map();
         return map.TryGetValue(key, out var v) && !string.IsNullOrWhiteSpace(v) ? v : null;

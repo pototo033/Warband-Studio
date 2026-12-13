@@ -11,9 +11,9 @@
     <!--
         WarbandStudio 现代精致深色工作台三栏架构：
           顶   全功能菜单栏（工程 / 视图 / 工具 / 帮助）+ 分组工具栏
-          左   工程与 Pack 文件树 + 分页面板（全局选项 / 诊断·引用 / UI 素材库）
+          左   工程与 Pack 文件树 + 分页面板（全局选项 / 诊断·引用 / 页签外观）
           中   战帮画布（WebView2 1:1 坐标渲染）+ 原生 DB 表视图 + 现代欢迎工作台
-          右   种族与派系兵种库 / mod 兵种 / 卡片化成本工坊
+          右   军械库 / 卡片化成本工坊
           底   语义状态栏
     -->
     <Window.Resources>
@@ -23,6 +23,15 @@
     </Window.Resources>
 
     <Grid>
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsOpening}" Value="True">
+                        <Setter Property="IsEnabled" Value="False"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -37,6 +46,7 @@
                 <MenuItem Header="工程(_P)">
                     <MenuItem Header="从 Pack 打开工程…" Click="OnOpenProjectFromPack"
                               ToolTip="复制源 .pack 进新工程再编辑，源文件保持不变" />
+                    <MenuItem Header="新建战帮 Pack…" Click="NewWarband"/>
                     <MenuItem Header="新建工程…" Click="OnNewProject" />
                     <MenuItem Header="打开工程…" Click="OnOpenProject" />
                     <MenuItem Header="打开上次工程" Click="OnOpenLastProject" />
@@ -57,18 +67,25 @@
                     <MenuItem Header="退出" InputGestureText="Alt+F4" Click="OnExit" />
                 </MenuItem>
                 <MenuItem Header="视图(_V)">
+                    <MenuItem Header="军械库 · 底部宽幅" Tag="Bottom" Click="DockMenu"/>
+                    <MenuItem Header="军械库 · 右侧全高" Tag="Right" Click="DockMenu"/>
+                    <MenuItem Header="军械库 · 独立浮窗" Tag="Floating" Click="DockMenu"/>
+                    <MenuItem Header="显示 / 折叠左侧栏" Click="ToggleLeft"/>
+                    <MenuItem Header="显示 / 折叠右侧栏" Click="ToggleRight"/>
                     <MenuItem Header="聚焦左侧：全局选项" Click="OnFocusLeftGlobal" />
                     <MenuItem Header="聚焦左侧：诊断 · 引用" Click="OnFocusLeftDiag" />
-                    <MenuItem Header="聚焦左侧：UI 素材库" Click="OnFocusLeftAssets" />
+                    <MenuItem Header="聚焦左侧：页签外观" Click="OnFocusLeftAssets" />
                     <Separator />
-                    <MenuItem Header="聚焦右侧：种族 / 派系" Click="OnFocusRightFaction" />
-                    <MenuItem Header="聚焦右侧：mod 兵种" Click="OnFocusRightMods" />
+                    <MenuItem Header="聚焦顶部：种族 / 派系" Click="OnFocusRightFaction" />
+                    <MenuItem Header="军械库：扩展 MOD" Click="OnFocusRightMods" />
                     <MenuItem Header="聚焦右侧：成本工坊" Click="OnFocusRightCost" />
                     <Separator />
                     <MenuItem Header="重置三栏默认宽度" Click="OnResetLayout" />
                 </MenuItem>
                 <MenuItem Header="工具(_T)">
-                    <MenuItem Header="加载兵种 mod…" Command="{Binding OpenUnitPackCommand}" />
+                    <MenuItem Header="管理基底 / 扩展 MOD" Click="FocusStack"/>
+                    <MenuItem Header="添加扩展 MOD…" Click="StackAction" Tag="Addon0"/>
+                    <MenuItem Header="重建 MOD 缓存" Click="RebuildCache"/>
                     <MenuItem Header="运行 RPFM 诊断" Command="{Binding DiagnosticsCommand}" />
                     <MenuItem Header="AI 接口（MCP）…" Click="OnAiInterface" />
                     <Separator />
@@ -80,6 +97,7 @@
                 </MenuItem>
                 <MenuItem Header="帮助(_H)">
                     <MenuItem Header="打开「帮助与实战教程」中心…" InputGestureText="F1" Click="OnOpenHelpCenter" />
+                    <MenuItem x:Name="MenuWhatsNew" Header="本次更新说明（新旧界面对照）…" Click="OnWhatsNew" />
                     <MenuItem Header="启动交互式界面引导（聚光灯教程）" Click="OnStartTour" />
                     <MenuItem Header="快捷键速查…" Click="OnOpenShortcuts" />
                     <Separator />
@@ -114,7 +132,7 @@
 
                 <Border Style="{StaticResource Workspace.ToolbarDivider}" />
 
-                <!-- 保存与包操作组 -->
+                <Button Content="＋ 新建战帮…" Click="NewWarband" Padding="8,3" Margin="0,0,6,0"/>
                 <Button Content="保存 Pack" Style="{StaticResource AeButton.Primary}" Padding="14,3" Margin="0,0,5,0"
                         Command="{Binding SavePackCommand}" ToolTip="保存当前 Pack（Ctrl+S），自动备份历史版本并校验引用" />
                 <Button Content="另存为" Padding="9,3" Margin="0,0,5,0" Command="{Binding SavePackAsCommand}" />
@@ -128,10 +146,11 @@
 
                 <Border Style="{StaticResource Workspace.ToolbarDivider}" />
 
-                <!-- 工具组 -->
-                <TextBlock Text="工具" Style="{StaticResource Workspace.ToolbarLabel}" />
-                <Button Content="加载兵种 mod" Padding="9,3" Margin="0,0,5,0" Command="{Binding OpenUnitPackCommand}"
-                        ToolTip="载入兵种参考包（按工程记住路径，下次自动加载）" />
+                <TextBlock Text="MOD 栈" Style="{StaticResource Workspace.ToolbarLabel}"/>
+                <Button x:Name="BaseButton" Click="FocusStack" Padding="8,3" Margin="0,0,5,0"/>
+                <Button x:Name="AddonButton" Tag="Addon0" Click="StackAction" Padding="8,3" Margin="0,0,5,0"/>
+                <Button Content="↻ 缓存" Click="RebuildCache" Padding="8,3" ToolTip="{Binding ModCacheStatusText}"/>
+                <Border Style="{StaticResource Workspace.ToolbarDivider}"/>
                 <Button Content="诊断" Padding="9,3" Margin="0,0,5,0" Command="{Binding DiagnosticsCommand}"
                         ToolTip="运行内置 RPFM 诊断，检查引用、枚举与表完整性" />
                 <Button Content="AI 接口" Padding="9,3" Margin="0,0,5,0" Click="OnAiInterface"
@@ -155,23 +174,17 @@
         <!-- ── 主工作区（三栏圆角卡片槽位） ──────────────────────── -->
         <Grid x:Name="MainWorkspaceGrid" Grid.Row="2" Margin="8,8,8,6">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition x:Name="ColLeft" Width="320" MinWidth="220" />
+                <ColumnDefinition x:Name="ColLeft" Width="248" MinWidth="216" />
                 <ColumnDefinition Width="6" />
-                <ColumnDefinition Width="*" MinWidth="420" />
+                <ColumnDefinition Width="*" MinWidth="350" />
                 <ColumnDefinition Width="6" />
-                <ColumnDefinition x:Name="ColRight" Width="312" MinWidth="250" />
+                <ColumnDefinition x:Name="ColRight" Width="300" MinWidth="250" />
             </Grid.ColumnDefinitions>
 
             <!-- ══ 左栏：工程文件树 + 多功能底部面板 ═══════════════ -->
-            <Border Grid.Column="0" Style="{StaticResource Workspace.PaneFrame}" ClipToBounds="True">
-                <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*" MinHeight="150" />
-                        <RowDefinition Height="6" />
-                        <RowDefinition Height="320" MinHeight="140" />
-                    </Grid.RowDefinitions>
-
-                    <!-- 左上：工程与 Pack 文件树 -->
+            <Border x:Name="LeftPane" Grid.Column="0" Style="{StaticResource Workspace.PaneFrame}" ClipToBounds="True">
+                <TabControl x:Name="LeftTabs">
+                    <TabItem x:Name="LeftPackTab" Header="Pack 文件">
                     <DockPanel Grid.Row="0">
                         <Border DockPanel.Dock="Top" Style="{StaticResource PanelHeader}">
                             <DockPanel>
@@ -189,7 +202,7 @@
                                   ContextMenuOpening="OnTreeContextOpening"
                                   BorderThickness="0" Padding="4,4"
                                   Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                             <TreeView.ContextMenu>
                                 <ContextMenu Style="{StaticResource DarkContextMenu}">
                                     <ContextMenu.Resources>
@@ -224,8 +237,10 @@
                             </TreeView.ItemContainerStyle>
                             <TreeView.ItemTemplate>
                                 <HierarchicalDataTemplate DataType="{x:Type vm:TreeItem}" ItemsSource="{Binding Children}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="{Binding Name}">
+                                    <DockPanel ToolTip="{Binding Name}">
+                                        <TextBlock DockPanel.Dock="Right" Text="{Binding Tag}" Margin="5,0,0,0" FontSize="10.5"
+                                                   Foreground="{DynamicResource AeBrush.TextMuted}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
                                                     <Setter Property="Foreground" Value="{DynamicResource AeBrush.TextSecondary}" />
@@ -241,18 +256,87 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Text="{Binding Tag}" Margin="8,0,0,0" FontSize="10.5"
-                                                   Foreground="{DynamicResource AeBrush.TextMuted}" VerticalAlignment="Center" />
-                                    </StackPanel>
+                                    </DockPanel>
                                 </HierarchicalDataTemplate>
                             </TreeView.ItemTemplate>
                         </TreeView>
                     </DockPanel>
+                    </TabItem>
+                    <TabItem x:Name="ModStackTab" Header="MOD 栈">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                         <StackPanel Margin="7">
+                            <Border Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,8" Padding="9">
+                                <StackPanel>
+                                    <TextBlock Text="基底 MOD" Style="{StaticResource AeText.SectionTitle}"/>
+                                    <TextBlock TextWrapping="Wrap" Style="{StaticResource AeText.Caption}" Margin="0,5,0,7"
+                                               Text="Radious / SFO / OVN 等多卷大修。靠后覆盖靠前，新增与改写兵牌并入常规种族。"/>
+                                    <ListBox x:Name="BaseList" MaxHeight="210" MinHeight="34" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate><DataTemplate>
+                                            <StackPanel ToolTip="{Binding Path}">
+                                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
 
-                    <GridSplitter Grid.Row="1" Height="6" HorizontalAlignment="Stretch" />
-
-                    <!-- 左下：分页面板 -->
-                    <TabControl x:Name="LeftTabs" Grid.Row="2" Background="{DynamicResource AeBrush.Surface1}" BorderThickness="0">
+                                            </StackPanel>
+                                        </DataTemplate></ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="＋ 添加…" ToolTip="多选 Pack" Padding="7,3" Margin="0,0,4,0" Tag="Base0" Click="StackAction"/>
+                                        <Button Content="↑" ToolTip="上移" Padding="7,3" Margin="0,0,4,0" Tag="Base1" Click="StackAction"/>
+                                        <Button Content="↓" ToolTip="下移" Padding="7,3" Margin="0,0,4,0" Tag="Base2" Click="StackAction"/>
+                                        <Button Content="移除" ToolTip="移除" Padding="7,3" Margin="0,0,4,0" Tag="Base3" Click="StackAction"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,8" Padding="9">
+                                <StackPanel>
+                                    <TextBlock Text="扩展 MOD" Style="{StaticResource AeText.SectionTitle}"/>
+                                    <TextBlock TextWrapping="Wrap" Style="{StaticResource AeText.Caption}" Margin="0,5,0,7"
+                                               Text="默认在扩展 MOD 专区浏览。勾选并入种族后也会显示在常规种族中。"/>
+                                    <ListBox x:Name="AddonList" MaxHeight="210" MinHeight="34" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                        <ListBox.ItemTemplate><DataTemplate>
+                                            <StackPanel ToolTip="{Binding Path}">
+                                                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                                <CheckBox Content="并入种族" IsChecked="{Binding Merged, Mode=OneWay}" Click="MergeAddon"/>
+                                            </StackPanel>
+                                        </DataTemplate></ListBox.ItemTemplate>
+                                    </ListBox>
+                                    <WrapPanel Margin="0,6,0,0">
+                                        <Button Content="＋ 添加…" ToolTip="多选 Pack" Padding="7,3" Margin="0,0,4,0" Tag="Addon0" Click="StackAction"/>
+                                        <Button Content="↑" ToolTip="上移" Padding="7,3" Margin="0,0,4,0" Tag="Addon1" Click="StackAction"/>
+                                        <Button Content="↓" ToolTip="下移" Padding="7,3" Margin="0,0,4,0" Tag="Addon2" Click="StackAction"/>
+                                        <Button Content="移除" ToolTip="移除" Padding="7,3" Margin="0,0,4,0" Tag="Addon3" Click="StackAction"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Workspace.SectionCard}" Padding="9">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding ModCacheStatusText}" TextWrapping="Wrap"/>
+                                    <Button Content="↻ 重建项目 MOD 缓存" Click="RebuildCache" Margin="0,7"/>
+                                    <TextBlock Text="缓存存放于工程 .cache/，绝不写入导出 .pack。" Style="{StaticResource AeText.Caption}" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                         </StackPanel>
+                        </ScrollViewer>
+                    </TabItem>
+                    <TabItem x:Name="LeftAssetTab" Header="页签外观">
+                        <views:TabAppearanceControl x:Name="Appearance"/>
+                    </TabItem>
+                        <TabItem x:Name="LeftDiagTab" Header="诊断 · 引用">
+                            <DockPanel Margin="10">
+                                <Border DockPanel.Dock="Top" Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,8">
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <Button Content="运行诊断" Style="{StaticResource AeButton.Primary}" Padding="11,3"
+                                                Command="{Binding DiagnosticsCommand}" Margin="0,0,8,0" />
+                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource AeText.Caption}"
+                                                   Text="核查坏引用、非法枚举与悬空路线" />
+                                    </WrapPanel>
+                                </Border>
+                                <ListBox ItemsSource="{Binding DiagnosticsLines}"
+                                         FontFamily="{DynamicResource AeFont.Technical}" FontSize="11"
+                                         Background="{DynamicResource AeBrush.Canvas}"
+                                         Foreground="{DynamicResource AeBrush.TextPrimary}"
+                                         BorderBrush="{DynamicResource AeBrush.Border}" />
+                            </DockPanel>
+                        </TabItem>
                         <TabItem x:Name="LeftGlobalTab" Header="全局选项">
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel Margin="10,10,10,12">
@@ -299,6 +383,7 @@
                                             </DockPanel>
                                             <WrapPanel Margin="0,0,0,6">
                                                 <Button Content="检查更新" Padding="9,3" Margin="0,0,6,4" Click="OnCheckUpdates" />
+                                                <Button x:Name="BtnSettingsWhatsNew" Content="更新说明" Padding="9,3" Margin="0,0,6,4" Click="OnWhatsNew" />
                                                 <Button Content="再看引导" Padding="9,3" Margin="0,0,6,4" Click="OnStartTour" />
                                                 <Button Content="教程中心" Style="{StaticResource AeButton.Gold}" Padding="9,3" Margin="0,0,0,4" Click="OnOpenHelpCenter" />
                                             </WrapPanel>
@@ -327,97 +412,7 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </TabItem>
-
-                        <TabItem x:Name="LeftDiagTab" Header="诊断 · 引用">
-                            <DockPanel Margin="10">
-                                <Border DockPanel.Dock="Top" Style="{StaticResource Workspace.SectionCard}" Margin="0,0,0,8">
-                                    <WrapPanel VerticalAlignment="Center">
-                                        <Button Content="运行诊断" Style="{StaticResource AeButton.Primary}" Padding="11,3"
-                                                Command="{Binding DiagnosticsCommand}" Margin="0,0,8,0" />
-                                        <TextBlock VerticalAlignment="Center" Style="{StaticResource AeText.Caption}"
-                                                   Text="核查坏引用、非法枚举与悬空路线" />
-                                    </WrapPanel>
-                                </Border>
-                                <ListBox ItemsSource="{Binding DiagnosticsLines}"
-                                         FontFamily="{DynamicResource AeFont.Technical}" FontSize="11"
-                                         Background="{DynamicResource AeBrush.Canvas}"
-                                         Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                         BorderBrush="{DynamicResource AeBrush.Border}" />
-                            </DockPanel>
-                        </TabItem>
-
-                        <TabItem x:Name="LeftAssetTab" Header="UI 素材库">
-                            <DockPanel Margin="10">
-                                <StackPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                    <WrapPanel Margin="0,0,0,6">
-                                        <Button Content="刷新" Padding="9,3" Margin="0,0,5,4" Command="{Binding LoadUiAssetsCommand}" />
-                                        <Button Content="导入背景图…" Padding="9,3" Margin="0,0,5,4" Click="OnUiAssetImport" Tag="bg"
-                                                ToolTip="选择 PNG 导入为本地背景图素材，应用到页签时自动规范命名" />
-                                        <Button Content="导入按钮图…" Padding="9,3" Margin="0,0,5,4" Click="OnUiAssetImport" Tag="btn"
-                                                ToolTip="选择 PNG 导入为本地按钮图素材，应用到页签时自动规范命名" />
-                                        <Button Content="恢复内置" Style="{StaticResource AeButton.Ghost}" Padding="8,3" Margin="0,0,0,4"
-                                                Click="OnUiAssetReset" ToolTip="恢复已移除的内置素材（不影响自导入素材）" />
-                                    </WrapPanel>
-                                    <TextBox Margin="0,0,0,4"
-                                             Text="{Binding UiAssetFilter, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="按文件名筛选，例如 background_images_ / button_upgrade_" />
-                                    <TextBlock Style="{StaticResource AeText.Caption}"
-                                               Text="右键素材可添加到当前 Pack；保存后正式写入包。" />
-                                </StackPanel>
-                                <ListBox ItemsSource="{Binding UiAssets}" Background="{DynamicResource AeBrush.Canvas}"
-                                         BorderBrush="{DynamicResource AeBrush.Border}"
-                                         MinHeight="120" VerticalAlignment="Stretch"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
-                                    <ListBox.GroupStyle>
-                                        <GroupStyle>
-                                            <GroupStyle.HeaderTemplate>
-                                                <DataTemplate>
-                                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="11"
-                                                               Margin="4,8,0,3"
-                                                               Foreground="{DynamicResource AeBrush.Gold}" />
-                                                </DataTemplate>
-                                            </GroupStyle.HeaderTemplate>
-                                        </GroupStyle>
-                                    </ListBox.GroupStyle>
-                                    <ListBox.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel />
-                                        </ItemsPanelTemplate>
-                                    </ListBox.ItemsPanel>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Border Background="{DynamicResource AeBrush.Surface2}"
-                                                    BorderBrush="{DynamicResource AeBrush.Border}" BorderThickness="1"
-                                                    CornerRadius="6" Padding="4" Width="122" Margin="2" ToolTip="{Binding Tip}">
-                                                <Border.ContextMenu>
-                                                    <ContextMenu Style="{StaticResource DarkContextMenu}">
-                                                        <ContextMenu.Resources>
-                                                            <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}" />
-                                                        </ContextMenu.Resources>
-                                                        <MenuItem Style="{StaticResource DarkMenuItem}" Header="添加到当前包" Click="OnUiAssetAddToPack" Tag="{Binding}" />
-                                                        <MenuItem Style="{StaticResource DarkMenuItem}" Header="重命名…" Click="OnUiAssetRename" Tag="{Binding}" />
-                                                        <MenuItem Style="{StaticResource DarkMenuItem}" Header="复制写进包时的路径" Click="OnUiAssetCopyPath" Tag="{Binding}" />
-                                                        <Separator />
-                                                        <MenuItem Style="{StaticResource DarkMenuItem}" Header="从素材库移除" Click="OnUiAssetRemove" Tag="{Binding}" />
-                                                    </ContextMenu>
-                                                </Border.ContextMenu>
-                                                <StackPanel>
-                                                    <Border CornerRadius="4" ClipToBounds="True" Background="{DynamicResource AeBrush.Canvas}" Height="62">
-                                                        <Image Source="{Binding PreviewFile}" Stretch="Uniform" />
-                                                    </Border>
-                                                    <TextBlock Text="{Binding Name}" FontSize="10" Margin="2,4,2,0" TextWrapping="Wrap"
-                                                               MaxHeight="26" TextTrimming="CharacterEllipsis"
-                                                               Foreground="{DynamicResource AeBrush.TextSecondary}" />
-                                                </StackPanel>
-                                            </Border>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </DockPanel>
-                        </TabItem>
-                    </TabControl>
-                </Grid>
+                </TabControl>
             </Border>
 
             <GridSplitter Grid.Column="1" Width="6" VerticalAlignment="Stretch"
@@ -427,7 +422,42 @@
             <!-- ══ 中栏：画布（WebView2 覆盖层）+ 原生表视图 + 欢迎页 ══ -->
             <Border x:Name="CenterWorkspace" Grid.Column="2" Style="{StaticResource Workspace.PaneFrame}">
                 <Grid>
-                    <TabControl x:Name="CenterTabsHost" Background="{DynamicResource AeBrush.Surface1}" BorderThickness="0"
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="38"/>
+                        <RowDefinition Height="*" MinHeight="150"/>
+                        <RowDefinition x:Name="SplitterRow" Height="6"/>
+                        <RowDefinition x:Name="ArmoryRow" Height="300"/>
+                    </Grid.RowDefinitions>
+                    <Grid Grid.Row="0" x:Name="ContextBar" Background="{DynamicResource AeBrush.Surface2}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Content="◧" Click="ToggleLeft" ToolTip="显示 / 折叠左侧栏" Padding="5,2" Margin="3"/>
+                        <ComboBox Grid.Column="1" x:Name="RaceBox" VerticalAlignment="Center" IsEditable="True" IsTextSearchEnabled="False"
+                                  ToolTip="种族 · 输入名称或 key 筛选" TextSearch.TextPath="Label" SelectionChanged="PickRace"
+                                  TextBoxBase.TextChanged="SearchRace" DropDownOpened="RaceOpened"/>
+                        <TextBlock x:Name="RaceHint" Grid.Column="1" Text="未选择种族" Margin="12,0,28,0"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource AeBrush.TextMuted}"
+                                   IsHitTestVisible="False" TextTrimming="CharacterEllipsis">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=RaceBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Button Grid.Column="2" Content="×" ToolTip="清空种族搜索" Click="ClearRace" Padding="5,2" Margin="2"/>
+                        <ComboBox Grid.Column="3" x:Name="FactionBox" VerticalAlignment="Center" SelectionChanged="PickFaction" ToolTip="派系与默认授权范围"/>
+                        <Button Grid.Column="4" x:Name="BasePill" Click="FocusStack" Style="{StaticResource AeButton.Ghost}" Padding="5,2" Margin="3"/>
+                        <Button Grid.Column="5" Content="◨" Click="ToggleRight" ToolTip="显示 / 折叠右侧栏" Padding="5,2" Margin="3"/>
+                        <Button Grid.Column="6" Content="?" Click="OnHelpFaction" ToolTip="种族与派系帮助" Padding="5,2" Margin="2"/>
+                    </Grid>
+                    <TabControl x:Name="CenterTabsHost" Grid.Row="1" Background="{DynamicResource AeBrush.Surface1}" BorderThickness="0"
                                 ItemsSource="{Binding CenterTabs}" SelectedItem="{Binding ActiveCenterTab}">
                         <TabControl.ItemTemplate>
                             <DataTemplate>
@@ -470,7 +500,7 @@
                     </TabControl>
 
                     <!-- 空状态现代欢迎工作台 -->
-                    <Border x:Name="WelcomeHost" Margin="0,30,0,0"
+                    <Border x:Name="WelcomeHost" Grid.Row="1" Margin="0,30,0,0"
                             Visibility="{Binding IsWelcomeVisible, Converter={StaticResource BoolToVisibility}}"
                             Background="{DynamicResource AeBrush.Canvas}">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -500,6 +530,7 @@
                                     <StackPanel>
                                         <TextBlock Text="快速开始" Style="{StaticResource AeText.SectionTitle}" Margin="0,0,0,12" />
                                         <WrapPanel>
+                                            <Button Content="原版起步新建战帮（零模板）" Click="NewWarband" Padding="14,8" Margin="0,0,10,8" Style="{StaticResource AeButton.Primary}"/>
                                             <Button Content="从 Pack 开始…" Style="{StaticResource AeButton.Primary}"
                                                     Padding="16,8" Margin="0,0,10,8" Click="OnOpenProjectFromPack"
                                                     ToolTip="选择已有 .pack：工具自动复制到工程目录中编辑，源包原封不动" />
@@ -507,6 +538,8 @@
                                                     ToolTip="创建干净工程骨架，随后可一键导入 WUU 模板或自定义 Pack" />
                                             <Button Content="打开已有工程…" Padding="15,8" Margin="0,0,10,8" Click="OnOpenProject"
                                                     ToolTip="打开包含 project.json 的已有工程文件夹" />
+                                            <Button x:Name="BtnWelcomeWhatsNew" Content="✦ 更新说明（新旧对照）" Style="{StaticResource AeButton.Gold}"
+                                                    Padding="14,8" Margin="0,0,10,8" Click="OnWhatsNew" />
                                             <Button Content="✦ 新手教程与指南" Style="{StaticResource AeButton.Gold}"
                                                     Padding="14,8" Margin="0,0,0,8" Click="OnOpenHelpCenter" />
                                         </WrapPanel>
@@ -579,12 +612,19 @@
                     </Border>
 
                     <!-- 战帮画布：WebView2 覆盖在中间栏（留出页签条高度），只在画布页签选中时显示 -->
-                    <views:WarbandCanvas x:Name="CanvasHost" Margin="0,30,0,0"
+                    <views:WarbandCanvas x:Name="CanvasHost" Grid.Row="1" Margin="0,30,0,0"
                                          Visibility="{Binding IsCanvasActive, Converter={StaticResource BoolToVisibility}}" />
-
-                    <!-- 预留槽位 -->
-                    <Border x:Name="TopSlotHost" VerticalAlignment="Top" Visibility="Collapsed" />
-                    <Border x:Name="BottomSlotHost" VerticalAlignment="Bottom" Visibility="Collapsed" />
+                    <Border Grid.Row="1" Background="{DynamicResource AeBrush.Canvas}"
+                            Visibility="{Binding IsOpening, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18">
+                            <TextBlock Text="{Binding Status}" TextWrapping="Wrap" HorizontalAlignment="Center"
+                                       Foreground="{DynamicResource AeBrush.TextPrimary}" Margin="0,0,0,12"/>
+                            <ProgressBar Width="200" IsIndeterminate="True"/>
+                        </StackPanel>
+                    </Border>
+                    <GridSplitter Grid.Row="2" x:Name="ArmorySplitter" HorizontalAlignment="Stretch" ResizeDirection="Rows"
+                                  ResizeBehavior="PreviousAndNext" DragCompleted="OnSplitterDragCompleted"/>
+                    <ContentControl Grid.Row="3" x:Name="BottomArmoryHost"/>
                 </Grid>
             </Border>
 
@@ -592,220 +632,13 @@
                           ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
                           DragCompleted="OnSplitterDragCompleted" />
 
-            <!-- ══ 右栏：种族/派系兵种库 · mod 兵种 · 成本工坊 ════════ -->
-            <Border Grid.Column="4" Style="{StaticResource Workspace.PaneFrame}" ClipToBounds="True">
+            <!-- ══ 右栏：军械库 · 成本工坊 ════════ -->
+            <Border x:Name="RightPane" Grid.Column="4" Style="{StaticResource Workspace.PaneFrame}" ClipToBounds="True">
                 <TabControl x:Name="RightTabs" Background="{DynamicResource AeBrush.Surface1}" BorderThickness="0"
                             Foreground="{DynamicResource AeBrush.TextPrimary}" SelectionChanged="OnRightTabsChanged">
-                    <!-- 页 1：种族 / 派系 + 兵种库 -->
-                    <TabItem x:Name="RightFactionTab" Header="种族 / 派系">
-                        <Grid Background="{DynamicResource AeBrush.Surface1}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="3*" MinHeight="80" />
-                                <RowDefinition Height="6" />
-                                <RowDefinition Height="2*" MinHeight="160" />
-                            </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource PanelHeader}">
-                                <DockPanel>
-                                    <Button DockPanel.Dock="Right" Content="?" Style="{StaticResource Workspace.HelpButton}"
-                                            Click="OnHelpFaction" ToolTip="查看「种族与派系」说明" />
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border Width="3" Height="12" CornerRadius="1.5" Background="{DynamicResource AeBrush.Gold}" Margin="0,0,7,0" />
-                                        <TextBlock Text="种族与派系" Style="{StaticResource PanelHeaderText}" />
-                                    </StackPanel>
-                                </DockPanel>
-                            </Border>
-                            <TreeView x:Name="TreeFactions" Grid.Row="1" ItemsSource="{Binding Factions}"
-                                      Background="Transparent" BorderThickness="0" Padding="4,4"
-                                      Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                      SelectedItemChanged="OnFactionSelected"
-                                      ScrollViewer.HorizontalScrollBarVisibility="Auto">
-                                <TreeView.ItemTemplate>
-                                    <HierarchicalDataTemplate DataType="{x:Type vm:FactionNode}" ItemsSource="{Binding Children}">
-                                        <TextBlock Text="{Binding Label}" ToolTip="{Binding Tip}"
-                                                   AutomationProperties.HelpText="{Binding Tip}"
-                                                   Foreground="{DynamicResource AeBrush.TextPrimary}" />
-                                    </HierarchicalDataTemplate>
-                                </TreeView.ItemTemplate>
-                            </TreeView>
-
-                            <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" />
-
-                            <Border Grid.Row="3" Background="{DynamicResource AeBrush.Surface1}">
-                                <DockPanel>
-                                    <Border DockPanel.Dock="Top" Style="{StaticResource PanelHeader}">
-                                        <DockPanel>
-                                            <Button DockPanel.Dock="Right" Content="?" Style="{StaticResource Workspace.HelpButton}"
-                                                    Click="OnHelpLibrary" ToolTip="查看「兵种库」说明" />
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Border Width="3" Height="12" CornerRadius="1.5" Background="{DynamicResource AeBrush.Accent}" Margin="0,0,7,0" />
-                                                <TextBlock Text="{Binding LibraryTitle}" Style="{StaticResource PanelHeaderText}" />
-                                            </StackPanel>
-                                        </DockPanel>
-                                    </Border>
-                                    <StackPanel DockPanel.Dock="Top" Margin="8,6,8,4">
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
-                                            <RadioButton Content="按种族 / 派系" GroupName="UnitLibraryPage" IsChecked="True"
-                                                         Margin="0,0,14,0" Click="OnAssignedLibraryPage" />
-                                            <RadioButton Content="未分配归属" GroupName="UnitLibraryPage"
-                                                         IsChecked="{Binding ShowUnassignedUnits, Mode=OneWay}" Click="OnUnassignedLibraryPage"
-                                                         ToolTip="显示缺少种族或派系归属的单位（可搜索并添加到画布）" />
-                                        </StackPanel>
-                                        <TextBox Text="{Binding LibrarySearch, UpdateSourceTrigger=PropertyChanged}"
-                                                 ToolTip="搜索兵种：支持 key 与中文名（留空显示全部）" />
-                                    </StackPanel>
-                                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource AeBrush.Surface2}"
-                                            BorderBrush="{DynamicResource AeBrush.BorderSubtle}" BorderThickness="0,1,0,0"
-                                            Padding="8,4">
-                                        <TextBlock Style="{StaticResource AeText.Caption}"
-                                                   Text="双击或拖入画布 = 加兵 · 支持同一单位多组复用" />
-                                    </Border>
-                                    <ListBox x:Name="ListLibrary" ItemsSource="{Binding Library}"
-                                             Background="Transparent" BorderThickness="0" Padding="4,2"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                             MouseDoubleClick="OnLibraryDoubleClick"
-                                             AllowDrop="True" Drop="OnLibraryDrop"
-                                             PreviewMouseLeftButtonDown="OnLibraryDragStart"
-                                             PreviewMouseMove="OnLibraryMouseMove">
-                                        <ListBox.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ListBox.ItemsPanel>
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type vm:UnitCard}">
-                                                <StackPanel Width="64" Margin="2" ToolTip="{Binding Key}">
-                                                    <Border Height="88" Background="{DynamicResource AeBrush.Canvas}"
-                                                            BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1"
-                                                            CornerRadius="5" ClipToBounds="True">
-                                                        <Image Source="{Binding Icon}" Stretch="Uniform" />
-                                                    </Border>
-                                                    <TextBlock Text="{Binding Name}" FontSize="10" Margin="1,3,1,0"
-                                                               Foreground="{DynamicResource AeBrush.TextSecondary}"
-                                                               TextTrimming="CharacterEllipsis" MaxHeight="26"
-                                                               TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
-                                </DockPanel>
-                            </Border>
-                        </Grid>
+                    <TabItem x:Name="RightArmoryTab" Header="军械库" Visibility="Collapsed">
+                        <ContentControl x:Name="RightArmoryHost"/>
                     </TabItem>
-
-                    <!-- 页 2：mod 兵种 -->
-                    <TabItem x:Name="RightModTab" Header="mod 兵种">
-                        <Grid Background="{DynamicResource AeBrush.Surface1}">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="3*" MinHeight="70" />
-                                <RowDefinition Height="6" />
-                                <RowDefinition Height="2*" MinHeight="160" />
-                            </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Style="{StaticResource PanelHeader}">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Width="3" Height="12" CornerRadius="1.5" Background="{DynamicResource AeBrush.Gold}" Margin="0,0,7,0" />
-                                    <TextBlock Text="已加载的兵种 mod（右键可卸载）" Style="{StaticResource PanelHeaderText}" />
-                                </StackPanel>
-                            </Border>
-                            <TreeView x:Name="TreeMods" Grid.Row="1" ItemsSource="{Binding Mods}"
-                                      Background="Transparent" BorderThickness="0" Padding="4,4"
-                                      Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                      SelectedItemChanged="OnModSelected">
-                                <TreeView.ItemContainerStyle>
-                                    <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
-                                        <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=OneWay}" />
-                                        <Setter Property="IsSelected" Value="{Binding IsSelected, Mode=TwoWay}" />
-                                    </Style>
-                                </TreeView.ItemContainerStyle>
-                                <TreeView.ItemTemplate>
-                                    <HierarchicalDataTemplate DataType="{x:Type vm:MainViewModel+ModItem}" ItemsSource="{Binding Children}">
-                                        <StackPanel Orientation="Horizontal">
-                                            <StackPanel.ContextMenu>
-                                                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
-                                                    <MenuItem Header="卸载 mod（取消下次自动加载）" Click="OnUnloadReferenceMod" />
-                                                </ContextMenu>
-                                            </StackPanel.ContextMenu>
-                                            <CheckBox Content="按种族筛" Margin="0,0,6,0" VerticalAlignment="Center"
-                                                      IsChecked="{Binding RaceFilterEnabled, Mode=OneWay}"
-                                                      Click="OnModRaceFilterClick"
-                                                      ToolTip="按「种族 / 派系」当前所选的种族筛选此 mod 的兵种">
-                                                <CheckBox.Style>
-                                                    <Style TargetType="CheckBox" BasedOn="{StaticResource {x:Type CheckBox}}">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding IsFile}" Value="True">
-                                                                <Setter Property="Visibility" Value="Collapsed" />
-                                                            </DataTrigger>
-                                                            <MultiDataTrigger>
-                                                                <MultiDataTrigger.Conditions>
-                                                                    <Condition Binding="{Binding DataContext.CanFilterModRace, RelativeSource={RelativeSource AncestorType=Window}}" Value="False" />
-                                                                    <Condition Binding="{Binding RaceFilterEnabled}" Value="False" />
-                                                                </MultiDataTrigger.Conditions>
-                                                                <Setter Property="IsEnabled" Value="False" />
-                                                                <Setter Property="ToolTip" Value="请先在「种族 / 派系」选择一个种族或派系" />
-                                                                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
-                                                            </MultiDataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </CheckBox.Style>
-                                            </CheckBox>
-                                            <TextBlock Text="{Binding Name}" Foreground="{DynamicResource AeBrush.TextPrimary}"
-                                                       ToolTip="{Binding TablePath}" VerticalAlignment="Center" />
-                                        </StackPanel>
-                                    </HierarchicalDataTemplate>
-                                </TreeView.ItemTemplate>
-                            </TreeView>
-
-                            <GridSplitter Grid.Row="2" Height="6" HorizontalAlignment="Stretch" />
-
-                            <Border Grid.Row="3" Background="{DynamicResource AeBrush.Surface1}">
-                                <DockPanel>
-                                    <Border DockPanel.Dock="Top" Style="{StaticResource PanelHeader}">
-                                        <TextBlock Text="{Binding ModLibraryTitle}" Style="{StaticResource PanelHeaderText}" />
-                                    </Border>
-                                    <TextBox DockPanel.Dock="Top" Margin="8,6,8,4"
-                                             Text="{Binding ModLibrarySearch, UpdateSourceTrigger=PropertyChanged}"
-                                             ToolTip="搜索 mod 新增兵种：支持 key 与中文名" />
-                                    <Border DockPanel.Dock="Bottom" Background="{DynamicResource AeBrush.Surface2}"
-                                            BorderBrush="{DynamicResource AeBrush.BorderSubtle}" BorderThickness="0,1,0,0"
-                                            Padding="8,4">
-                                        <TextBlock Style="{StaticResource AeText.Caption}"
-                                                   Text="包内新增单位（原版无此 key）· 双击或拖入画布" />
-                                    </Border>
-                                    <ListBox x:Name="ListModLibrary" ItemsSource="{Binding ModLibrary}"
-                                             Background="Transparent" BorderThickness="0" Padding="4,2"
-                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                             MouseDoubleClick="OnLibraryDoubleClick"
-                                             AllowDrop="True" Drop="OnLibraryDrop"
-                                             PreviewMouseLeftButtonDown="OnLibraryDragStart"
-                                             PreviewMouseMove="OnLibraryMouseMove">
-                                        <ListBox.ItemsPanel>
-                                            <ItemsPanelTemplate>
-                                                <WrapPanel Orientation="Horizontal" />
-                                            </ItemsPanelTemplate>
-                                        </ListBox.ItemsPanel>
-                                        <ListBox.ItemTemplate>
-                                            <DataTemplate DataType="{x:Type vm:UnitCard}">
-                                                <StackPanel Width="64" Margin="2" ToolTip="{Binding Key}">
-                                                    <Border Height="88" Background="{DynamicResource AeBrush.Canvas}"
-                                                            BorderBrush="{DynamicResource AeBrush.BorderStrong}" BorderThickness="1"
-                                                            CornerRadius="5" ClipToBounds="True">
-                                                        <Image Source="{Binding Icon}" Stretch="Uniform" />
-                                                    </Border>
-                                                    <TextBlock Text="{Binding Name}" FontSize="10" Margin="1,3,1,0"
-                                                               Foreground="{DynamicResource AeBrush.TextSecondary}"
-                                                               TextTrimming="CharacterEllipsis" MaxHeight="26"
-                                                               TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </DataTemplate>
-                                        </ListBox.ItemTemplate>
-                                    </ListBox>
-                                </DockPanel>
-                            </Border>
-                        </Grid>
-                    </TabItem>
-
-                    <!-- 页 3：卡片化成本工坊 -->
                     <TabItem x:Name="CostTab" Header="成本工坊">
                         <ScrollViewer VerticalScrollBarVisibility="Auto" Background="{DynamicResource AeBrush.Surface1}">
                             <StackPanel Margin="10,10,10,14">

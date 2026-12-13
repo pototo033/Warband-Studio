@@ -52,7 +52,7 @@ public static class TabSplit
             return 1;
         }
         var inPlace = dest is null;
-        var outPath = inPlace ? src + ".saving" : dest;
+        var outPath = inPlace ? src + ".saving" : dest ?? throw new ArgumentNullException(nameof(dest));
 
         var schema = WarbandStudio.Packfile.Schema.Load(RpfmCli.LocateSchema() ?? throw new FileNotFoundException("找不到 schema。"));
         var repl = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);

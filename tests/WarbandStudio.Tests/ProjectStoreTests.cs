@@ -168,6 +168,6 @@ public class ProjectStoreTests : IDisposable
         Assert.Equal("D6", r[0]);
         ProjectStore.TouchRecent(r, "D3");                 // 已有 → 提到最前、不重复
         Assert.Equal("D3", r[0]);
-        Assert.Single(r.Where(x => x == "D3"));
+        Assert.Single(r, x => x == "D3");
     }
 }

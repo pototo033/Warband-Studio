@@ -57,6 +57,8 @@ public sealed partial class Backend
     public int EnsureUnitPermissions(string unit,string? race,string? faction)
     {
         NormalizeGrantScope(ref race,ref faction);
+        if (_catalogSnapshot is not null && GetUnitCatalog().Units.TryGetValue(unit,out var reference)
+            && (reference.MilitaryGroups.Length>0 || reference.Factions.Length>0)) return 0;
         var source=GrantSources();
         var military=ResolveMilitaryPermissions(source.Military,Edits);
         var exclusive=ResolveExclusivePermissions(source.Exclusive,Edits);

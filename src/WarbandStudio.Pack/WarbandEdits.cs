@@ -128,6 +128,9 @@ public sealed class WarbandEdits
     /// <summary>**从包里删掉这些条目**（文件树右键「删除」；导出时写包会跳过它们）。</summary>
     public List<string> RemoveFiles { get; } = [];
 
+    /// <summary>导出换图时是否在包内另存旧图。</summary>
+    public bool KeepArtBackup { get; set; } = true;
+
     /// <summary>
     /// **文件替换**：把包里 <c>Target</c> 这个条目的字节换成 <c>Source</c> 那个条目的字节
     /// （素材库换背景/按钮图用：目标 = `ui/skins/default/warband_upgrades/background_images_&lt;页签&gt;.png`）。
@@ -323,6 +326,7 @@ public sealed class WarbandEdits
         c.AddExclusive.AddRange(AddExclusive);
         c.RemoveExclusive.AddRange(RemoveExclusive);
         c.NewTabs.AddRange(NewTabs);
+        c.KeepArtBackup = KeepArtBackup;
         c.FileReplacements.AddRange(FileReplacements);
         c.RemoveFiles.AddRange(RemoveFiles);
         c.TabScopes.AddRange(TabScopes);

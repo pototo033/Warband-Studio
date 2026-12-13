@@ -15,8 +15,8 @@ public static class Updater
     /// <summary>本程序版本（build.ps1 用 -p:Version= 编进来的）。</summary>
     public static string CurrentVersion =>
         Assembly.GetExecutingAssembly().GetName().Version is { } v
-            ? $"{v.Major}.{v.Minor}" + (v.Build > 0 ? $".{v.Build}" : "")
-            : "0.0";
+            ? v.ToString(3)
+            : "0.0.0";
 
     /// <summary>仓库名（owner/repo）；读不到返回空。</summary>
     public static string Repo()

@@ -27,7 +27,7 @@
                         <Border Width="3.5" Height="16" CornerRadius="2" Background="{DynamicResource AeBrush.Gold}" Margin="0,0,9,0" />
                         <TextBlock Text="战帮树工坊 · 帮助与实战教程中心" FontSize="17" FontWeight="SemiBold" />
                         <Border Style="{StaticResource Workspace.BadgeAccent}" Margin="10,0,0,0" VerticalAlignment="Center">
-                            <TextBlock x:Name="TxtVersionTag" Text="v1.8.14 全功能版" FontSize="10.5" FontWeight="SemiBold"
+                            <TextBlock x:Name="TxtVersionTag" Text="战帮树工坊" FontSize="10.5" FontWeight="SemiBold"
                                        Foreground="{DynamicResource AeBrush.Accent}" />
                         </Border>
                     </StackPanel>

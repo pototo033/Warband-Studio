@@ -62,6 +62,15 @@ public sealed partial class Backend
 
     private JsonObject BuildMilitaryAssignmentData()
     {
+        if (_catalogSnapshot is not null)
+        {
+            var catalog=GetUnitCatalog();var assignments=new JsonObject();var exclusive=new JsonObject();
+            var factions=new JsonObject();var races=new JsonObject();var factionRaces=new JsonObject();
+            foreach(var u in catalog.Units.Values){assignments[u.Key]=ToJsonArray(u.MilitaryGroups);exclusive[u.Key]=ToJsonArray(u.Factions.Where(f=>catalog.Factions.Any(x=>x.Key==f&&!u.MilitaryGroups.Contains(x.MilitaryGroup))));}
+            foreach(var f in catalog.Factions){factions[f.Key]=f.MilitaryGroup;factionRaces[f.Key]=f.Race;}
+            foreach(var g in catalog.Factions.GroupBy(f=>f.Race))races[g.Key]=ToJsonArray(g.Select(f=>f.MilitaryGroup).Distinct());
+            return new JsonObject { ["known"]=catalog.Factions.Count>0,["units"]=assignments,["exclusive"]=exclusive,["factions"]=factions,["races"]=races,["factionRaces"]=factionRaces };
+        }
         var result = new JsonObject { ["known"] = false };
         try
         {

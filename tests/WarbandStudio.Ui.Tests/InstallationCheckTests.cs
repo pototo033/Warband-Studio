@@ -21,6 +21,31 @@ public sealed class InstallationCheckTests : IDisposable
     private void Write(string name,string value) { var p=Path.Combine(_root,name);Directory.CreateDirectory(Path.GetDirectoryName(p)!);File.WriteAllText(p,value); }
     private void Manifest(string version="1.7.5")=>Write(InstallationCheck.ManifestName,JsonSerializer.Serialize(new InstallationManifest(1,version,_files)));
 
+#if !DEBUG
+    [Fact]
+    public void ReleaseBuildPassesStartupChecksWithItsOwnManifest()
+    {
+        var repo = new DirectoryInfo(AppContext.BaseDirectory);
+        while (repo != null && !File.Exists(Path.Combine(repo.FullName, "WarbandStudio.slnx"))) repo = repo.Parent;
+        Assert.NotNull(repo);
+        var output = Path.GetRelativePath(Path.Combine(repo.FullName, "tests", "WarbandStudio.Ui.Tests"), AppContext.BaseDirectory);
+        var app = Path.Combine(repo.FullName, "src", "WarbandStudio.Ui", output);
+        var version = System.Reflection.AssemblyName.GetAssemblyName(Path.Combine(app, "WarbandStudio.dll")).Version!;
+        var expected = File.ReadAllText(Path.Combine(repo.FullName, "VERSION")).Trim();
+
+        // 使用实际构建文件，在隔离目录执行启动校验，避免测试移动用户文件。
+        foreach (var name in _files.Keys.Append(InstallationCheck.ManifestName))
+            File.Copy(Path.Combine(app, name), Path.Combine(_root, name), overwrite: true);
+        InstallationCheck.Verify(_root, version.ToString(3));
+        var manifest = JsonSerializer.Deserialize<InstallationManifest>(File.ReadAllText(Path.Combine(_root, InstallationCheck.ManifestName)))!;
+        Assert.Equal(2, manifest.Format);
+        Assert.Equal(expected, manifest.Version);
+        Assert.Equal(expected, Updater.CurrentVersion);
+        Assert.Contains("rpfm/rpfm_cli.exe", manifest.Components!.Keys);
+        Assert.Empty(InstallationAudit.ComponentProblems(app, manifest));
+    }
+#endif
+
     [Fact]
     public void ValidInstallQuarantinesOnlyObsoleteProgramFilesAndIsRepeatable()
     {
