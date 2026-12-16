@@ -1,9 +1,9 @@
 {
   "repository": "https://github.com/Frodo45127/rpfm-schemas",
   "path": "schema_wh3.ron",
-  "commit": "57a23a849fcaa805ccf3afe743bf46fd14a1a43c",
-  "commit_date_utc": "2026-10-01T16:30:38Z",
-  "description": "Updated wh3 schemas for patch 9.0.2",
-  "sha256": "f5fed7eb28deee26405643b37b8d2d2f77b1b2b95b804169edceef501351a83a",
-  "retrieved_date": "2026-10-15"
+  "commit": "ddf1dfa043be55aaafecfe7425bf9d0952c531a6",
+  "commit_date_utc": "2026-12-01T17:38:52Z",
+  "description": "Added new column that cannot be empty to wh3 schema.",
+  "sha256": "fb168856182cd4775058ee8d394ce985efde9008ff6d90bc35bb68f1c3e47d85",
+  "retrieved_date": "2026-12-16"
 }

@@ -15,7 +15,19 @@ public sealed partial class MainViewModel
         IsBusy = true;
         try
         {
-            await Task.Run(() => _backend.EditTableCell(tab.PackPath, tab.InnerPath, row, column, expected, value));
+            Task ApplyAsync(bool confirmed) => Task.Run(() =>
+                _backend.EditTableCell(tab.PackPath, tab.InnerPath, row, column, expected, value, confirmed));
+            try { await ApplyAsync(false); }
+            catch (CultureAuthorizationWarning warning)
+            {
+                if (Confirm?.Invoke(warning.Message + "\n\n仍要添加这条授权吗？") != true)
+                {
+                    Status = "已取消高风险战帮授权。";
+                    await ReloadTableTabAsync(tab);
+                    return;
+                }
+                await ApplyAsync(true);
+            }
             RebuildTree();
             PackOpened?.Invoke();
             RefreshLibrarySoon();

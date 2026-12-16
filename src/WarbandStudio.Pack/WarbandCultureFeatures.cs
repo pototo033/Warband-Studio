@@ -3,11 +3,45 @@ using WarbandStudio.Packfile;
 namespace WarbandStudio.Pack;
 
 /// <summary>零模板战帮按树中单位的真实归属接通文化功能，不按页签缩写猜文化。</summary>
-internal static class WarbandCultureFeatures
+public static class WarbandCultureFeatures
 {
-    public static void Apply(PackArchive authored,PackArchive vanilla,Schema schema,IEnumerable<string>? references,
-        Dictionary<string,byte[]> output,List<string> notes)
+    private const string Table = "ui_features_to_cultures_tables";
+    private const string Prefix = "db/" + Table + "/";
+    public const string GeneratedPath = Prefix + "studio_warbands_cultures";
+    private static readonly HashSet<string> Excluded = new(StringComparer.OrdinalIgnoreCase)
+        { "wh2_main_rogue", "wh3_main_pro_ksl_kislev" };
+
+    public static bool IsHighRisk(string culture, string feature) =>
+        feature.Equals("WARBANDS", StringComparison.OrdinalIgnoreCase) && Excluded.Contains(culture);
+
+    internal static void Apply(PackArchive authored,PackArchive vanilla,Schema schema,IEnumerable<string>? references,
+        Dictionary<string,byte[]> output,List<string> notes, bool firstTree, HashSet<string> removed)
     {
+        // 只修复工坊生成的旧表。作者的同类记录和本次显式表编辑保持原样。
+        if (removed.Contains(GeneratedPath) || output.ContainsKey(GeneratedPath)) return;
+        var managed = authored.Find(GeneratedPath);
+        if (managed is not null)
+        {
+            var previous = DbTable.Decode(authored.ReadDecoded(managed), Table, schema);
+            var ci = previous.Columns.FindIndex(c => c.Name == "culture");
+            var fi = previous.Columns.FindIndex(c => c.Name == "ui_feature");
+            if (ci < 0 || fi < 0) return;
+            var count = previous.Rows.Count;
+            for (var i = count - 1; i >= 0; --i)
+            {
+                if (!IsHighRisk(previous.Rows[i][ci].ToTsv(), previous.Rows[i][fi].ToTsv())) continue;
+                previous.Rows.RemoveAt(i);
+                previous.RawRows.RemoveAt(i);
+            }
+            if (previous.Rows.Count != count)
+            {
+                notes.Add($"清理工坊旧表中流寇和序章的战帮授权 {count - previous.Rows.Count} 条。");
+                if (previous.Rows.Count == 0) removed.Add(GeneratedPath);
+                else output[GeneratedPath] = DbEncoder.Encode(previous);
+            }
+        }
+        // 已有 MOD 只清理上面两条工坊误写的记录，不再根据共享兵种扩大授权。
+        if (!firstTree || authored.VisibleEntries.Any(e => e.Path.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))) return;
         var opened=new List<PackArchive>();
         try
         {
@@ -36,7 +70,8 @@ internal static class WarbandCultureFeatures
             var wanted=factions.Rows.Where(r=>groups.Contains(V(factions,r,"military_group"))||exclusive.Contains(V(factions,r,"key")))
                 .Select(r=>V(factions,r,"culture") is {Length:>0} culture?culture:cultures.GetValueOrDefault(V(factions,r,"subculture"),""))
                 .Where(s=>s.Length>0).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            const string table="ui_features_to_cultures_tables";
+            wanted.ExceptWith(Excluded);
+            const string table=Table;
             var def=schema.DefinitionsFor(table).OrderByDescending(d=>d.Version).FirstOrDefault();if(def is null)return;
             var cultureField=def.Fields.FirstOrDefault(f=>f.Name.Contains("culture"));var featureField=def.Fields.FirstOrDefault(f=>f.Name.Contains("feature"));
             if(cultureField is null||featureField is null)return;
@@ -46,9 +81,10 @@ internal static class WarbandCultureFeatures
                 if(rows is not null)foreach(var row in rows.Rows)if(V(rows,row,featureField.Name)=="WARBANDS")wanted.Remove(V(rows,row,cultureField.Name));
             }
             if(wanted.Count==0)return;
-            var outputPath="db/"+table+"/studio_warbands_cultures";
-            var t=authored.Find(outputPath) is { } existing?DbTable.Decode(authored.ReadDecoded(existing),table,schema):new DbTable {
+            const string outputPath=GeneratedPath;
+            var t=new DbTable {
                 TableName=table,Version=def.Version,Definition=def,Guid=Guid.NewGuid().ToString(),Columns=Schema.ProcessedColumns(def),Rows=[],RawRows=[] };
+            removed.Remove(outputPath);
             foreach(var culture in wanted.Order(StringComparer.OrdinalIgnoreCase))t.RawRows.Add(t.Definition.Fields.Select(f=>DbValue.OfStr(f.Name==cultureField.Name?culture:f.Name==featureField.Name?"WARBANDS":"")).ToArray());
             output[outputPath]=DbEncoder.Encode(t);notes.Add($"零模板战帮：补齐 {wanted.Count} 个文化的 WARBANDS："+string.Join("、",wanted));
         }

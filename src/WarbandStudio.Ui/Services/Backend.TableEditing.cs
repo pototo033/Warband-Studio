@@ -5,6 +5,10 @@ using WarbandStudio.Packfile;
 
 namespace WarbandStudio.Ui.Services;
 
+internal sealed class CultureAuthorizationWarning(string culture, bool managed) : InvalidOperationException(
+    $"高风险操作：给{(culture.Equals("wh2_main_rogue", StringComparison.OrdinalIgnoreCase) ? "流寇" : "序章基斯里夫")}（{culture}）启用 WARBANDS 已在实测中引发战役加载闪退。"
+    + (managed ? "工坊自动生成表中的这条授权会在下次常规保存时清理。" : ""));
+
 public sealed partial class Backend
 {
     private (Dictionary<string, byte[]> Bytes, WarbandEdits Snapshot) ProjectTables()
@@ -38,7 +42,7 @@ public sealed partial class Backend
         if (_pack?.PackPath is not { } current || !string.Equals(current, packPath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("此表所属的包已切换，请重新打开表视图。");
         if (_pack.IsUnitPack || string.Equals(current, VanillaDbPackPath, StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("原版或参考兵种包只读，请复制到可编辑工程后修改。");
     }
-    public void EditTableCell(string packPath, string innerPath, int row, string column, string[] expected, string text)
+    public void EditTableCell(string packPath, string innerPath, int row, string column, string[] expected, string text, bool confirmRisk = false)
     {
         Edit(() =>
         {
@@ -70,6 +74,13 @@ public sealed partial class Backend
             if (field.IsKey && name == "unit_upgrade_group_ui_categories_tables") throw new InvalidOperationException("页签 key 请使用画布页签的“重命名”，以同步图片和界面。");
             DbCellEditor.Set(table, row, at, text);
             var value = table.RawRows[row][rawAt].ToTsv();
+            if (!confirmRisk && name.Equals("ui_features_to_cultures_tables", StringComparison.OrdinalIgnoreCase))
+            {
+                string After(string key) => table.RawRows[row][table.Definition.Fields.FindIndex(f => f.Name == key)].ToTsv();
+                var culture = After("culture");
+                if (WarbandCultureFeatures.IsHighRisk(culture, After("ui_feature")))
+                    throw new CultureAuthorizationWarning(culture, innerPath.Equals(WarbandCultureFeatures.GeneratedPath, StringComparison.OrdinalIgnoreCase));
+            }
             if (EffectiveKeys(table).Contains(field.Name))
             {
                 if (string.IsNullOrWhiteSpace(value)) throw new InvalidDataException("主键不能为空。");

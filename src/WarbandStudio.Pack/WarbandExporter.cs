@@ -204,63 +204,7 @@ public static class WarbandExporter
             notes.Add("没有需要解锁的兵（都已经是解锁状态，或原版表里找不到）。");
         }
 
-        // 4a) 四神：保证四个混沌神文化都有一行 WARBANDS（原版表里只有 wh_main_chs_chaos 有）
-        var gods = new[] { "wh3_main_kho_khorne", "wh3_main_nur_nurgle", "wh3_main_sla_slaanesh", "wh3_main_tze_tzeentch" };
-        try
-        {
-            var ufc = TableFiles.ReadMerged(pack, "ui_features_to_cultures_tables", schema, notes);
-            if (ufc is not null)
-            {
-                var cIdx = ufc.Columns.FindIndex(c => c.Name.Contains("culture", StringComparison.OrdinalIgnoreCase));
-                var fIdx = ufc.Columns.FindIndex(c => c.Name.Contains("feature", StringComparison.OrdinalIgnoreCase));
-                if (cIdx < 0 || fIdx < 0) { cIdx = TableFiles.FindKeyColumn(ufc); fIdx = cIdx == 0 ? 1 : 0; }
-
-                var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                for (var i = 0; i < ufc.Rows.Count; i++)
-                    if (ufc.Rows[i][fIdx].ToTsv().Equals("WARBANDS", StringComparison.OrdinalIgnoreCase))
-                        have.Add(ufc.Rows[i][cIdx].ToTsv());
-
-                var addRows = new List<DbValue[]>(); var addRaw = new List<DbValue[]>();
-                foreach (var g in gods)
-                {
-                    if (have.Contains(g)) continue;
-                    // 照抄一行同结构的（用第一行做模板，只改 culture/feature 两列）
-                    var src = ufc.RawRows.FirstOrDefault(r => r.Length == ufc.Definition.Fields.Count);
-                    if (src is null) break;
-                    var raw = (DbValue[])src.Clone();
-                    var ci = ufc.Definition.Fields.FindIndex(f => f.Name.Contains("culture", StringComparison.OrdinalIgnoreCase));
-                    var fi = ufc.Definition.Fields.FindIndex(f => f.Name.Contains("feature", StringComparison.OrdinalIgnoreCase));
-                    if (ci < 0 || fi < 0) break;
-                    raw[ci] = DbValue.OfStr(g);
-                    raw[fi] = DbValue.OfStr("WARBANDS");
-                    addRaw.Add(raw);
-                    var row = new DbValue[ufc.Columns.Count];
-                    for (var k = 0; k < row.Length; k++) row[k] = DbValue.OfStr("");
-                    addRows.Add(row);
-                }
-                if (addRaw.Count > 0)
-                {
-                    var t = new DbTable
-                    {
-                        TableName = "ui_features_to_cultures_tables",
-                        Version = ufc.Version,
-                        Guid = Guid.NewGuid().ToString(),
-                        MysteriousByte = ufc.MysteriousByte,
-                        Columns = Schema.ProcessedColumns(ufc.Definition),
-                        Rows = addRows,
-                        RawRows = addRaw,
-                        Definition = ufc.Definition,
-                    };
-                    var path2 = "db/ui_features_to_cultures_tables/studio_gods";
-                    replacements[path2] = DbEncoder.Encode(t);
-                    added.Add($"{path2}（补 {addRaw.Count} 个神的 WARBANDS 行）");
-                }
-                else notes.Add("四神：四个文化都已有 WARBANDS 行，不用补。");
-            }
-        }
-        catch (Exception e) { notes.Add("四神规则跳过：" + e.Message); }
-
-        // 4b) 画布上的编辑（坐标/页签、加兵删兵、升级关系与连线、成本）—— 见 WarbandAmender
+        // 4) 画布上的编辑（坐标/页签、加兵删兵、升级关系与连线、成本）—— 见 WarbandAmender
         if (edits is { IsEmpty: false })
         {
             try
@@ -274,10 +218,12 @@ public static class WarbandExporter
         // 重复兵兼容统一在最终逻辑表上运行，覆盖表视图、拖拽、拆合组等所有编辑入口。
         var logicalBytes = new Dictionary<string, byte[]>(edits?.TableReplacements ?? new Dictionary<string, byte[]>(), StringComparer.OrdinalIgnoreCase);
         foreach (var (file, bytes) in replacements) logicalBytes[file] = bytes;
-        using (var featureView = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, edits?.RemoveFiles))
-            WarbandCultureFeatures.Apply(featureView, vanilla, schema, referencePacks, logicalBytes, notes);
-        using var authored = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, edits?.RemoveFiles);
+        var removed = new HashSet<string>(edits?.RemoveFiles ?? [], StringComparer.OrdinalIgnoreCase);
         using var sourceBytes = PackArchive.Open(packPath);
+        var firstTree = !sourceBytes.VisibleEntries.Any(e => e.Path.StartsWith("db/", StringComparison.OrdinalIgnoreCase));
+        using (var featureView = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, removed))
+            WarbandCultureFeatures.Apply(featureView, vanilla, schema, referencePacks, logicalBytes, notes, firstTree, removed);
+        using var authored = DuplicateUpgradeArchive.OpenView(packPath, logicalBytes, removed);
         var choices = DuplicateUpgradeArchive.Read(sourceBytes)?.Choices ?? new Dictionary<string,string>();
         foreach (var (key, value) in edits?.DuplicateUpgradeChoices ?? new Dictionary<string,string>()) choices[key] = value;
         var sources = new List<PackArchive>();

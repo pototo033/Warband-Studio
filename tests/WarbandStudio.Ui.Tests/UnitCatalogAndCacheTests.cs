@@ -192,6 +192,93 @@ public sealed partial class BackendSafetyTests
     }
 
     [Fact]
+    public async Task ExistingTreeDoesNotAcquireCulturesAndOnlyManagedUnsafeRowsAreCleaned()
+    {
+        await ModFixture();
+        const string table = "ui_features_to_cultures_tables";
+        const string managed = "db/" + table + "/studio_warbands_cultures";
+        const string author = "db/" + table + "/author";
+        var vanilla = Path.Combine(_settings.GameDir, "data", "db.pack");
+        Dictionary<string,object> Feature(string key) => new() { ["culture"]=key, ["ui_feature"]="WARBANDS" };
+        var risky = new[]{Feature("wh2_main_rogue"),Feature("wh3_main_pro_ksl_kislev")};
+        var original = Table(table,risky);
+        foreach (var scenario in new[]{"existing","template","cleanup","mixed"})
+        {
+            var entries = new List<(string,byte[])> {
+                ("db/unit_upgrade_groups_tables/author",Table("unit_upgrade_groups_tables",new Dictionary<string,object>{{"unit_group","test"}})),
+                ("db/unit_to_unit_group_junctions_tables/author",Table("unit_to_unit_group_junctions_tables",
+                    new Dictionary<string,object>{{"unit","u1"},{"unit_group","test"}}))
+            };
+            if(scenario!="existing") entries.Add((author,original));
+            if(scenario=="cleanup") entries.Add((managed,original));
+            if(scenario=="mixed") entries.Add((managed,Table(table,[..risky, Feature("wh_main_emp_empire")])));
+            var input=MakePack(scenario+".pack",entries.ToArray());
+            for (int pass=0;pass<2;pass++)
+            {
+                var dest=Path.Combine(_root,scenario+pass+".pack");
+                WarbandExporter.Export(input,vanilla,dest,_schema,validateStaged:_=>new([]));
+                using var pack=PackArchive.Open(dest);
+                Assert.Null(pack.Find("db/" + table + "/studio_gods"));
+                if(scenario!="existing") Assert.Equal(original,pack.ReadDecoded(pack.Find(author)!));
+                if(scenario=="mixed")
+                {
+                    var result=DbTable.Decode(pack.ReadDecoded(pack.Find(managed)!),table,_schema);
+                    Assert.Equal("wh_main_emp_empire",Assert.Single(result.Rows)[0].ToTsv());
+                }
+                else Assert.Null(pack.Find(managed));
+                input=dest;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("wh2_main_rogue", "WARBANDS", true)]
+    [InlineData("wh3_main_pro_ksl_kislev", "WARBANDS", true)]
+    [InlineData("wh3_main_ksl_kislev", "WARBANDS", false)]
+    [InlineData("wh2_main_rogue", "OTHER", false)]
+    public async Task SpecialCultureCellRequiresConfirmation(string culture, string feature, bool risky)
+    {
+        await ModFixture();
+        const string name = "ui_features_to_cultures_tables";
+        const string path = "db/" + name + "/author";
+        var input = MakePack("warning.pack",
+            (path, Table(name, new Dictionary<string,object>{{"culture","wh_main_emp_empire"},{"ui_feature",feature}})),
+            ("db/unit_upgrade_groups_tables/author", Table("unit_upgrade_groups_tables",new Dictionary<string,object>{{"unit_group","test"}})));
+        await _backend.OpenPackAsync(input);
+        var expected = _backend.ReadTable(path).Rows.Single().Select(v => v.ToTsv()).ToArray();
+        void Apply(bool confirm) => _backend.EditTableCell(input,path,0,"culture",expected,culture,confirm);
+        if (risky)
+        {
+            Assert.Contains("高风险", Assert.ThrowsAny<InvalidOperationException>(() => Apply(false)).Message);
+            Assert.True(_backend.Edits.IsEmpty);
+        }
+        Apply(risky);
+        Assert.Contains(culture, _backend.ReadTable(path).Rows.Single().Select(v => v.ToTsv()));
+    }
+
+    [Fact]
+    public async Task BlankWarbandSkipsRogueAndPrologueEvenWithSharedMilitaryGroup()
+    {
+        var f=await ModFixture();
+        Dictionary<string,object> Faction(string key) => new(){{"key",key},{"subculture",key},{"military_group","mil_emp"}};
+        Dictionary<string,object> Sub(string key) => new(){{"key",key},{"subculture",key},{"culture",key}};
+        const string rogue="wh2_main_rogue", prologue="wh3_main_pro_ksl_kislev";
+        var reference=MakePack("shared.pack",
+            ("db/factions_tables/shared",Table("factions_tables",Faction(rogue),Faction(prologue))),
+            ("db/cultures_subcultures_tables/shared",Table("cultures_subcultures_tables",Sub(rogue),Sub(prologue))));
+        var blank=_backend.CreateBlankWarbandPack(f.Project,"first.pack");
+        var edits=new WarbandEdits();
+        edits.TableReplacements["db/unit_upgrade_groups_tables/new"]=Table("unit_upgrade_groups_tables",new Dictionary<string,object>{{"unit_group","test"}});
+        edits.TableReplacements["db/unit_to_unit_group_junctions_tables/new"]=Table("unit_to_unit_group_junctions_tables",
+            new Dictionary<string,object>{{"unit","u1"},{"unit_group","test"}});
+        var dest=Path.Combine(_root,"result.pack");
+        WarbandExporter.Export(blank,Path.Combine(_settings.GameDir,"data","db.pack"),dest,_schema,edits,_=>new([]),[reference]);
+        using var pack=PackArchive.Open(dest);
+        var result=DbTable.Decode(pack.ReadDecoded(pack.Find("db/ui_features_to_cultures_tables/studio_warbands_cultures")!), "ui_features_to_cultures_tables",_schema);
+        Assert.Equal("wh_main_emp_empire",Assert.Single(result.Rows)[0].ToTsv());
+    }
+
+    [Fact]
     public async Task BlankPacksUseOnlyLocalVanillaUiAndExposeNativeWarbands()
     {
         var f=await ModFixture();
