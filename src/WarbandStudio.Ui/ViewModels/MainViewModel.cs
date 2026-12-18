@@ -783,6 +783,11 @@ public sealed partial class MainViewModel : ObservableObject
         {
             using var message = JsonDocument.Parse(json);
             var type = message.RootElement.GetProperty("type").GetString();
+            if (type == "technologyRequirements")
+            {
+                _ = PickTechnologyAsync(message.RootElement.GetProperty("key").GetString() ?? "");
+                return;
+            }
             if (type == "exportDiagnosticBundle") { _ = ExportDiagnosticBundleAsync(); return; }
             var extract = type is "newTab" or "setTabAllowedFactions" && !_backend.HasWarbandUi;
             if (extract && !EnsureEditableWarbandUi()) return;
@@ -800,6 +805,31 @@ public sealed partial class MainViewModel : ObservableObject
         }
         catch (Exception ex) { Status = "画布编辑失败：" + ex.Message; FileLog.Write("画布编辑事务失败", ex); }
     }
+    private async Task PickTechnologyAsync(string route)
+    {
+        if (IsBusy) return;
+        IsBusy = true;
+        try
+        {
+            Status = "正在读取原版科技树…";
+            var state = await ReadCurrentAsync(() => _backend.ReadTechnology(route));
+            var picker = new TechnologyWindow(state) { Owner = System.Windows.Application.Current.MainWindow };
+            if (picker.ShowDialog() != true || !_backend.SetTechnology(state, picker.Wanted))
+            {
+                Status = "科技限制未改动";
+                return;
+            }
+            RebuildTree();
+            RefreshOpenTables();
+            CanvasChanged?.Invoke();
+            Status = $"已更新科技限制 · 本包 {picker.Wanted.Count} 项 · 继承 {state.Locked.Count} 项，保存 Pack 后生效";
+            AutoSaveSoon();
+        }
+        catch (OperationCanceledException) { Status = "已切换编辑内容，请重新选择升级。"; }
+        catch (Exception ex) { Status = "科技限制编辑失败：" + ex.Message; FileLog.Write("科技限制", ex); }
+        finally { IsBusy = false; }
+    }
+
     private void ApplyCanvasEditCore(string json)
     {
         try

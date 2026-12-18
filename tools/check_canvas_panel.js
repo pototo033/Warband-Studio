@@ -723,8 +723,12 @@ vm.runInContext(`
   DATA.routeList = [ { k: 'r1', b: 'ma', t: 'mb', c: 'c1', ca: -100, rr: 0, rs: 0, link: true } ];
   multiGroups = ['ma', 'mb']; paintMulti();
 `, ctx);
-// 桩的 innerHTML 不清 children（按钮会累积）→ 只看**本批**（有连线时共 7 个：删除连线/自动调整画线/升级设置…/手动调整画线/合并组/删除这两个组/清空选择）
-chk('两个组已经有连线 → 按钮变成「删除连线」', mBtns().slice(-7).indexOf('删除连线') >= 0 && mBtns().slice(-7).indexOf('链接') < 0, mBtns().slice(-7));
+// 桩的 innerHTML 不清 children（按钮会累积）→ 只看**本批**（有连线时共 8 个：删除连线/自动调整画线/科技树限制…/升级设置…/手动调整画线/合并组/删除这两个组/清空选择）
+chk('两个组已经有连线 → 按钮变成「删除连线」', mBtns().slice(-8).indexOf('删除连线') >= 0 && mBtns().slice(-8).indexOf('链接') < 0, mBtns().slice(-8));
+chk('已连线升级可设置科技限制',mBtns().slice(-8).includes('科技树限制…'));
+clear();
+byId['mButtons'].children.filter(b=>b.textContent==='科技树限制…').pop().onclick();
+chk('科技树限制精确传递升级 key',last()?.type==='technologyRequirements' && last()?.key==='r1',last());
 vm.runInContext("byId_mButtons_delete = 0", ctx);
 chk('点「删除连线」→ removeLink（child=升级目标 / parent=升级来源）',
     (function () {
@@ -738,7 +742,8 @@ vm.runInContext(`
   DATA.routeList = [ { k: 'r1', b: 'ma', t: 'mb', c: 'c1', ca: -100, rr: 0, rs: 0, link: false } ];
   multiGroups = ['ma', 'mb']; paintMulti();
 `, ctx);
-chk('有路线但没连线 → 按钮变成「添加连线」', mBtns().slice(-6).indexOf('添加连线') >= 0, mBtns().slice(-6));
+chk('有路线但没连线 → 按钮变成「添加连线」', mBtns().slice(-7).indexOf('添加连线') >= 0, mBtns().slice(-7));
+chk('无连线升级可设置科技限制',mBtns().slice(-7).includes('科技树限制…'));
 chk('点「添加连线」→ addLink（只写 ui_links，带出入口位置）',
     (function () {
       const btn = byId['mButtons'].children.find(b => b.textContent === '添加连线');
@@ -788,9 +793,9 @@ chk('linkOfPair / routeOfPair 两个方向都认',
     })(),
     vm.runInContext("[!!linkOfPair('la','lb'), !!linkOfPair('lb','la'), !!routeOfPair('lb','la')].join(',')", ctx));
 vm.runInContext("multiGroups = ['la', 'lb']; paintMulti()", ctx);
-const last4 = () => byId['mButtons'].children.slice(-6).map(b => b.textContent);
+const last4 = (size=4) => byId['mButtons'].children.slice(-size).map(b => b.textContent);
 chk('有连线的两个组：多选菜单有「自动调整画线」「手动调整画线」', 
-    last4().indexOf('自动调整画线') >= 0 && last4().indexOf('手动调整画线') >= 0, last4());
+    last4(8).indexOf('自动调整画线') >= 0 && last4(8).indexOf('手动调整画线') >= 0, last4(8));
 clear();
 chk('点「自动调整画线」→ adjustLink（出入口按当前相对位置重算）',
     (function () {

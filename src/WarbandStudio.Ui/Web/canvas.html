@@ -354,6 +354,7 @@
   <div class="row" id="ctxRow1">
     <button id="ctxAdd" class="primary">添加归属</button>
     <button id="ctxDel">移除归属…</button>
+    <button id="ctxTech">添加科技树限制…</button>
     <button id="ctxUpg">查看已有升级…</button>
     <button id="ctxSplit">拆分成单兵组</button>
     <button id="ctxRename">重命名兵组…</button>
@@ -508,6 +509,7 @@
   </div>
   <div class="row">
     <button id="rpOk" class="primary">建立升级</button>
+    <button id="rpTech">科技树限制…</button>
     <button id="rpSwap">⇄ 交换方向</button>
     <button id="rpMutual2" style="display:none" title="给这条升级补一条**反向**路线（两个方向都能升；界面连线还是这一条，不改方向）">⇅ 双向升级</button>
     <button id="rpAddLink" style="display:none" title="这条升级有路线但界面没连线：补一条界面连线（同页才能补；跨页的线游戏里画不出来）">添加连线</button>
@@ -707,6 +709,10 @@ function renderWarband(data) {
     const rec = { el: el, hit: hit, c: L.c, p: L.p, cp: L.cp, pp: L.pp, mo: L.mo, k: L.k || '', rc: L.rc || '', rr: L.rr || 0, rs: L.rs || 0 };
     rec._renderKey = shapeKey;
     const pickIt = ev => { ev.stopPropagation(); if (mode === 'select') selectLink(rec); };
+    for (const path of [hit,el]) path.addEventListener('contextmenu',ev=>{
+      const r=(DATA.routeList || []).find(r=>r.k===rec.k) || routeOfPair(rec.p,rec.c);
+      if(r){ ev.preventDefault(); ev.stopPropagation(); editTech(r.k); }
+    });
     hit.addEventListener('click', pickIt);
     el.addEventListener('click', pickIt);
     svg.appendChild(hit);
@@ -815,6 +821,7 @@ function renderWarband(data) {
         // 右键作用于**当前选中的组**（框选/Ctrl 多选都在内）；如果右键的这个组没被选中，就只作用于它
         const keys = multiGroups.includes(g.unit_group) ? multiGroups.slice() : [g.unit_group];
         ctxGroups = keys.slice();
+        document.getElementById('ctxTech').disabled = !(DATA.routeList||[]).some(r=>keys.includes(r.b)||keys.includes(r.t));
         document.getElementById('ctxRename').disabled = keys.length !== 1;
         const units = [];
         for (const k of keys) units.push(...(((GROUPS[k] || {}).units) || []));
@@ -978,6 +985,7 @@ function drawNoLinkRoutes() {
     // **和真连线一样带页签/两端 key**：applyFilter 按 dataset.cat 过滤 —— 不带的话所有页签的虚线会叠在一起（用户实测）
     el.dataset.cat = (GROUPS[r.t].category || '') + '|' + (GROUPS[r.b].category || '');
     el.dataset.c = r.t; el.dataset.p = r.b;
+    el.addEventListener('contextmenu',ev=>{ev.preventDefault();ev.stopPropagation();editTech(r.k);});
     el.title = '有升级、无连线：' + r.k;                    // 悬浮给升级 key
     el.addEventListener('click', ev => {                    // 点它 = 打开这条升级的编辑对话框（好顺手补/删）
       ev.stopPropagation();
@@ -1289,12 +1297,15 @@ function routeDialog(title, cur) {
   document.getElementById('rpOk').textContent = cur.key ? '保存修改' : '建立升级';
   document.getElementById('rpDel').style.display = '';                       // 没有路线行也允许删（那就只删连线）
   document.getElementById('rpDel').textContent = cur.key ? '删除这条升级' : '删除这条连线';
+  document.getElementById('rpTech').style.display = cur.key ? '' : 'none';
   routeCur = cur;
   showPop('routePop');
   hidePop('cardPop');
 }
 
 let routeCur = null;
+function editTech(key){ if(key) report({ type:'technologyRequirements',key }); }
+document.getElementById('rpTech').onclick=()=>editTech(routeCur?.key);
 function routePick(list, unit) {
   return list.find(x => x.unit_group === unit) || unit;
 }
@@ -1774,6 +1785,7 @@ function paintMulti() {
                  midOffset: autoMidOffset(GROUPS[rel.b], GROUPS[rel.t], pos.parentPos, pos.childPos) });
       });
       // 「升级设置…」：直接进这条升级的编辑对话框（成本/等级/交换方向/删除；和点连线、点无连线虚线是同一条路）
+      mk('科技树限制…', '', () => editTech(rel.k));
       mk('升级设置…', '', () => openRouteEdit(rel));
       mk('手动调整画线', '', () => openLinePop(rel.b, rel.t));
     } else if (rel) {
@@ -1783,6 +1795,7 @@ function paintMulti() {
                  childPos: pos.childPos, parentPos: pos.parentPos,
                  midOffset: autoMidOffset(GROUPS[rel.b], GROUPS[rel.t], pos.parentPos, pos.childPos) });
       });
+      mk('科技树限制…', '', () => editTech(rel.k));
       mk('升级设置…', '', () => openRouteEdit(rel));            // 有路线没连线：也能直接进去改成本/等级
       mk('手动调整画线', '', () => openLinePop(rel.b, rel.t));   // 先定出入口再补线
     } else {
@@ -2303,6 +2316,7 @@ function upgRow(row) {
   const el = document.createElement('div');
   el.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;' +
                      'background:#212529;border:1px solid #343A40;border-radius:4px;padding:3px 6px';
+  el.oncontextmenu=ev=>{ev.preventDefault();ev.stopPropagation();editTech(r.k);};
   const dir = document.createElement('span');
   dir.textContent = row.dir === 'out' ? '→' : '←';
   dir.style.cssText = 'color:#E2B45F;font-weight:700;width:14px;text-align:center';
@@ -2329,6 +2343,7 @@ function upgRow(row) {
   const btns = document.createElement('div');
   btns.style.cssText = 'flex-basis:100%;display:flex;gap:8px;align-items:center;flex-wrap:wrap';
   el.appendChild(btns);
+  upgBtn(btns, '科技树限制', '选择或移除这条升级的前置科技', '', () => editTech(r.k));
   upgBtn(btns, '改金额/等级', '打开升级对话框改这条（成本 Key / 最低等级 / 扣除等级）', '', () => {
     const gb = GROUPS[r.b] || { x: 0, y: 0, units: [] };
     const gt = GROUPS[r.t] || { x: 0, y: 0, units: [] };
@@ -2381,6 +2396,11 @@ function buildUpgPanel() {
     '「跨页」或「无连线」的关系：交换/删除只改路线表（unit_upgrade_to_unit_groups_tables）';
   showPop('upgPop');
 }
+document.getElementById('ctxTech').onclick = () => {
+  const routes=(DATA.routeList||[]).filter(r=>ctxGroups.includes(r.b)||ctxGroups.includes(r.t));
+  if(routes.length===1){closeCardContextMenu(); hidePop('cardPop'); editTech(routes[0].k); return;}
+  document.getElementById('ctxUpg').onclick();
+};
 document.getElementById('ctxUpg').onclick = () => {
   upgGroups = ctxGroups.slice();
   closeCardContextMenu();

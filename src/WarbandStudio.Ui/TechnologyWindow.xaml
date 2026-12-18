@@ -1,0 +1,63 @@
+<Window x:ClassModifier="internal" x:Class="WarbandStudio.Ui.TechnologyWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="升级限制 · 原版科技树" Width="1290" Height="750" MinWidth="900" MinHeight="500"
+ Background="#151A21" Foreground="#E7ECF1" WindowStartupLocation="CenterOwner">
+ <DockPanel Margin="18">
+  <StackPanel DockPanel.Dock="Top">
+   <TextBlock Text="科技树限制" FontSize="21" FontWeight="SemiBold"/>
+   <TextBlock x:Name="Route" Foreground="#E5BE78" Margin="0,5,0,14" TextTrimming="CharacterEllipsis"/>
+   <DockPanel Margin="0,0,0,12">
+    <Grid Width="300">
+     <ToggleButton x:Name="TreeButton" HorizontalContentAlignment="Stretch" Padding="10,5"
+                   Background="#202731" Foreground="#E7ECF1" BorderBrush="#41536A">
+      <DockPanel><TextBlock DockPanel.Dock="Right" Text="⌄" Margin="6,0,0,0"/>
+       <TextBlock x:Name="TreeTitle" TextTrimming="CharacterEllipsis"/></DockPanel>
+     </ToggleButton>
+     <Popup x:Name="TreePopup" PlacementTarget="{Binding ElementName=TreeButton}" Placement="Bottom"
+            IsOpen="{Binding IsChecked, ElementName=TreeButton, Mode=TwoWay}" StaysOpen="False">
+      <Border Background="#19212C" BorderBrush="#41536A" BorderThickness="1" Width="350" Padding="4">
+       <ScrollViewer x:Name="TreeScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                     CanContentScroll="False" MaxHeight="334" PreviewMouseWheel="TreeWheel" KeyboardNavigation.DirectionalNavigation="Contained">
+        <ItemsControl x:Name="Trees" Focusable="False"/>
+       </ScrollViewer>
+      </Border>
+     </Popup>
+    </Grid>
+    <Button DockPanel.Dock="Right" Content="定位" Click="Locate" Margin="6,0,0,0"/>
+    <Slider DockPanel.Dock="Right" x:Name="Zoom" Minimum=".35" Maximum="1.35" Value=".85" Width="104" Margin="12,5"/>
+    <TextBlock Text="全树搜索" VerticalAlignment="Center" Margin="12,0,0,0"/>
+    <TextBox x:Name="Search" Margin="10,0,0,0" ToolTip="搜索全部科技名称、介绍或 Key"/>
+   </DockPanel>
+  </StackPanel>
+  <DockPanel DockPanel.Dock="Bottom" Margin="0,14,0,0">
+   <Button DockPanel.Dock="Right" Content="应用限制" Click="Apply" Padding="18,6" Margin="8,0,0,0" IsDefault="True"/>
+   <Button DockPanel.Dock="Right" Content="取消" IsCancel="True" Padding="16,6"/>
+   <TextBlock VerticalAlignment="Center" Text="点击节点勾选或取消 · 滑块缩放 · 清空可取消本包的科技限制" Foreground="#A0B1C3" TextWrapping="Wrap"/>
+  </DockPanel>
+  <Border DockPanel.Dock="Left" Width="160" Margin="0,0,12,0" Background="#1B222B" CornerRadius="6" Padding="8">
+   <Grid>
+    <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="46"/><RowDefinition/></Grid.RowDefinitions>
+    <Grid x:Name="AfterCard" Grid.Row="0"/>
+    <Path Grid.Row="1" Data="M 0,14 L 12,0 24,14 16,14 16,36 8,36 8,14 Z"
+          Fill="#E5BE78" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+    <Grid x:Name="BeforeCard" Grid.Row="2"/>
+   </Grid>
+  </Border>
+  <Border DockPanel.Dock="Right" Width="265" Background="#202731" CornerRadius="6" Padding="12" Margin="12,0,0,0">
+   <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock Text="科技详情" Foreground="#E5BE78" FontWeight="Bold"/>
+    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,8"><TextBlock x:Name="Detail" TextWrapping="Wrap" LineHeight="20"/></ScrollViewer>
+    <TextBlock Grid.Row="2" x:Name="Count" Foreground="#E5BE78" Margin="0,8"/>
+    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto"><StackPanel x:Name="Chips"/></ScrollViewer>
+    <Button Grid.Row="4" Content="清空本包限制" Click="Clear" Margin="0,10,0,0"/>
+   </Grid>
+  </Border>
+  <Grid Background="#10151B">
+   <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+    <Canvas x:Name="Board" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+   </ScrollViewer>
+   <ListBox x:Name="Results" Visibility="Collapsed" ScrollViewer.HorizontalScrollBarVisibility="Disabled" DisplayMemberPath="Label"/>
+  </Grid>
+ </DockPanel>
+</Window>
